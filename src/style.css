@@ -997,6 +997,22 @@ body {
   color: var(--danger);
 }
 
+.gameover-reason {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin: 2px 0 4px;
+}
+
+@keyframes life-lost-shake {
+  0%, 100% { transform: scale(1); }
+  25% { transform: scale(1.22) rotate(-6deg); }
+  60% { transform: scale(0.92) rotate(4deg); }
+}
+
+.life-lost {
+  animation: life-lost-shake 0.4s ease-out;
+}
+
 .gameover-height {
   font-family: var(--font-display);
   font-size: 56px;

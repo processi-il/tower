@@ -273,9 +273,10 @@ export class Game {
             ? dateToSeed('daily_' + getTodayKey(0)) >>> 0
             : (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
 
+    this.isBeginnerRun = saveManager.data.stats.gamesPlayed < 2;
     this.hazardRng = mulberry32((seed ^ 0x517cc1b7) >>> 0);
     this.towerBuilder.reset(startY);
-    this.platformManager.reset(startY, seed);
+    this.platformManager.reset(startY, seed, this.isBeginnerRun);
     this.ambientManager.reset(startY);
     this.hazardManager.reset(seed);
     this.collectibleManager.reset(startY, seed);
@@ -349,6 +350,7 @@ export class Game {
     if (this.playerMesh) this.playerMesh.visible = true;
     this.maxHeight = startY;
     this.cameraY = startY + 2.0;
+    this.cameraMaxY = startY + 2.0;
     this.cameraAngle = ANGLE_ZERO + (3 / PERIMETER) * Math.PI * 2 + CAMERA_LATERAL_BIAS;
     this.cameraAngVel = 0;
     this.cameraYVel = 0;
@@ -547,7 +549,6 @@ export class Game {
 
   offerCheckpoint(title, desc) {
     this.state = 'checkpoint_offer';
-    this.checkpointOfferTimer = 3.0;
     this.pendingCheckpointReason = { title, desc };
     this.clearInputs();
     sound.setMusicState({ playing: false });
@@ -555,10 +556,7 @@ export class Game {
       this.ui.checkpointTitle.textContent = `CONTINUA DA ${Math.floor(this.lastCheckpoint.y)} m?`;
     }
     if (this.ui.checkpointCountdown) {
-      this.ui.checkpointCountdown.textContent = '3';
-    }
-    if (this.ui.checkpointRingFill) {
-      this.ui.checkpointRingFill.style.strokeDashoffset = '0';
+      this.ui.checkpointCountdown.closest('.checkpoint-ring-wrap')?.classList.add('hidden');
     }
     if (this.ui.checkpointPayBtn) {
       const canAfford = getCoins() >= CHECKPOINT_COST;
@@ -608,6 +606,7 @@ export class Game {
     this.player.grounded = false;
     this.player.invulnTimer = 2.0;
     this.cameraY = this.player.y + 1.2;
+    this.cameraMaxY = this.player.y + 1.2;
     this.cameraAngVel = 0;
     this.cameraYVel = 0;
     this.smoothVs = 0;
@@ -768,6 +767,7 @@ export class Game {
     const { meters, totalScore, prevBestMeters, bonusCoins } = this.commitRunProgress(false);
 
     if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = title;
+    if (this.ui.gameoverReason) this.ui.gameoverReason.textContent = desc || 'Caduto';
     if (this.ui.finalScore) this.ui.finalScore.textContent = totalScore.toLocaleString('it-IT');
     const isNewRecord = prevBestMeters > 0 && meters > prevBestMeters;
     if (this.ui.finalRecordGap) {
@@ -1120,6 +1120,7 @@ export class Game {
     if (this.state === 'playing' && bestM > 0 && meters > bestM && !this.newRecordNotified) {
       this.newRecordNotified = true;
       sound.newRecord();
+      this.onShowToast?.('Nuovo record!', 1800);
     }
     if (this.ui.livesValue) {
       const livesKey = this.gameMode === 'zen' ? 'zen' : `${this.lives}_${this.maxLives}`;
@@ -1438,6 +1439,7 @@ export class Game {
         const minStep = (13 - lateDiff * 4) / 0.9;
         const span = (8 - lateDiff * 2) / 0.9;
         this.lastBarricadeY += minStep + this.hazardRng() * span;
+        if (this.isBeginnerRun && this.lastBarricadeY < 42) continue;
         const bBiome = getBiomeForHeight(Math.floor(this.lastBarricadeY));
         this.trySpawnValidBarricade(this.lastBarricadeY, bBiome.id);
       }
@@ -1535,6 +1537,7 @@ export class Game {
       this.cameraAngle = baseAngle + CAMERA_LATERAL_BIAS + lookAhead;
       this.cameraAngVel = 0;
       this.cameraY = Math.max(this.cameraY ?? 0, this.player.y + 1.2);
+      this.cameraMaxY = Math.max(this.cameraMaxY ?? 0, this.cameraY);
       this.cameraYVel = 0;
       this.cameraAngVelDeg = 0;
     } else {
@@ -1552,16 +1555,20 @@ export class Game {
       this.cameraAngle += this.cameraAngVel * safeDt;
       this.cameraAngVelDeg = Math.abs(shortestAngle(this.cameraAngle - prevAngle) / safeDt) * (180 / Math.PI);
 
-      const targetCamY = Math.max(this.cameraY, this.player.y + 1.2);
-      const errY = targetCamY - this.cameraY;
-      this.cameraYVel =
-        (this.cameraYVel ?? 0) +
-        (CAMERA_Y_SPRING_K * CAMERA_Y_SPRING_K * errY - 2 * CAMERA_Y_SPRING_K * (this.cameraYVel ?? 0)) * safeDt;
-      const nextCamY = this.cameraY + this.cameraYVel * safeDt;
-      if (nextCamY > this.cameraY) {
-        this.cameraY = nextCamY;
-      } else if (this.cameraYVel < 0) {
+      const desiredY = this.player.y + 1.2;
+      this.cameraMaxY = Math.max(this.cameraMaxY ?? this.cameraY, desiredY);
+      const minCamY = Math.max(0, this.cameraMaxY - 3.0);
+      const targetCamY = Math.max(minCamY, desiredY);
+      if (targetCamY >= this.cameraY) {
+        const errY = targetCamY - this.cameraY;
+        this.cameraYVel =
+          (this.cameraYVel ?? 0) +
+          (CAMERA_Y_SPRING_K * CAMERA_Y_SPRING_K * errY - 2 * CAMERA_Y_SPRING_K * (this.cameraYVel ?? 0)) * safeDt;
+        const nextCamY = this.cameraY + this.cameraYVel * safeDt;
+        this.cameraY = nextCamY > this.cameraY ? nextCamY : this.cameraY;
+      } else {
         this.cameraYVel = 0;
+        this.cameraY = Math.max(targetCamY, this.cameraY - safeDt * 3.5);
       }
     }
 
@@ -1607,8 +1614,11 @@ export class Game {
     this._tmpVec3.y += 0.4;
     this._tmpVec3.project(this.camera);
 
-    if (this._tmpVec3.y < -1.03) {
-      this.gameOver();
+    if (this._tmpVec3.y < -1.06) {
+      const platVanished =
+        (this.player.lastPlatType === 'fragile_awning' || this.player.lastPlatType === 'blink') &&
+        this.player.y < this.lastComboPlatY - 0.5;
+      this.gameOver('CADUTO!', platVanished ? 'Piattaforma sparita' : 'Caduto dalla torre');
     }
   }
 
@@ -1685,16 +1695,17 @@ export class Game {
         this.currentBiomeId,
         activeWindDir
       );
-      const hitHazard =
+      const hitKind =
         this.gameMode === 'zen'
-          ? false
+          ? null
           : this.hazardManager.update(
               worldDt,
               this.elapsed,
               this.player,
               this.cameraY,
               this.currentBiomeId,
-              this.platformManager.platforms
+              this.platformManager.platforms,
+              this.isBeginnerRun
             );
       this.syncPlayerMesh(dt);
       this.updateCamera(dt);
@@ -1717,9 +1728,11 @@ export class Game {
       if (picked.checkpoint) {
         this.lastCheckpoint = picked.checkpoint;
         sound.zoneUp();
+        this.onShowToast?.(`Checkpoint ${Math.floor(picked.checkpoint.y)} m!`, 1500);
       }
       if (picked.towerChestSpotted) {
         sound.powerup();
+        this.onShowToast?.('Baule avvistato sulla torre!', 1800);
       }
       if (picked.towerChest) {
         this.collectedTowerChest = picked.towerChest;
@@ -1764,7 +1777,7 @@ export class Game {
         }
       }
 
-      if (hitHazard && this.player.invulnTimer <= 0) {
+      if (hitKind && this.player.invulnTimer <= 0) {
         if (this.powerups.shield > 0) {
           this.powerups.shield = 0;
           this.player.invulnTimer = 1.2;
@@ -1783,7 +1796,17 @@ export class Game {
           this.hitStopTimer = 0.04;
           if (this.lives <= 0) {
             this.updateHUD();
-            this.gameOver('COLPITO!', 'Un ostacolo ti ha buttato giù dalla torre!');
+            const reason =
+              hitKind === 'barricade'
+                ? 'Colpito da una barricata'
+                : hitKind === 'giant'
+                  ? 'Colpito dalla trave gigante'
+                  : this.currentBiomeId === 'balconies'
+                    ? 'Colpito da un vaso'
+                    : this.currentBiomeId === 'awnings'
+                      ? 'Colpito da una cassetta'
+                      : 'Colpito da un oggetto in caduta';
+            this.gameOver('COLPITO!', reason);
           } else {
             this.player.vy = 9;
             this.player.grounded = false;
@@ -1792,6 +1815,12 @@ export class Game {
             this.player.squash = 0.3;
             sound.hit();
             this.updateHUD();
+            if (this.ui.livesValue) {
+              this.ui.livesValue.classList.remove('life-lost');
+              void this.ui.livesValue.offsetWidth;
+              this.ui.livesValue.classList.add('life-lost');
+            }
+            this.onShowToast?.(`Vita persa! (${this.lives}/${this.maxLives})`, 1400);
           }
         }
       } else {
@@ -1910,18 +1939,6 @@ export class Game {
         }
       }
       this.particleManager.update(dt);
-    } else if (this.state === 'checkpoint_offer') {
-      this.checkpointOfferTimer -= dt;
-      if (this.ui.checkpointCountdown) {
-        this.ui.checkpointCountdown.textContent = String(Math.max(1, Math.ceil(this.checkpointOfferTimer)));
-      }
-      if (this.ui.checkpointRingFill) {
-        const pct = Math.max(0, Math.min(1, this.checkpointOfferTimer / 3.0));
-        this.ui.checkpointRingFill.style.strokeDashoffset = String((213.6 * (1 - pct)).toFixed(1));
-      }
-      if (this.checkpointOfferTimer <= 0) {
-        this.declineCheckpointContinue();
-      }
     } else if (this.state === 'countdown') {
       this.resumeCountdown -= dt;
       if (this.resumeCountdown <= 0) {

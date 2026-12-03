@@ -170,7 +170,7 @@ export class PlatformManager {
     return this.awningTexCache[hexColor];
   }
 
-  reset(startY = 0, seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0) {
+  reset(startY = 0, seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0, isBeginner = false) {
     for (const p of this.platforms) {
       this.scene.remove(p.group);
       this.disposeGroup(p.group);
@@ -183,6 +183,7 @@ export class PlatformManager {
     this.lastBlinkOffset = 0;
     this.nextId = 1;
     this.seed = seed >>> 0;
+    this.isBeginner = Boolean(isBeginner);
     this.rng = mulberry32(this.seed);
     this.nextRestY = startY + 25 + this.rng() * 10;
     this.nextCheckpointRestY = Math.floor(startY / 50 + 1) * 50;
@@ -235,7 +236,9 @@ export class PlatformManager {
       }
 
       let type = pickWeightedType(biome.weights, this.rng);
-      if (this.highestY < 15 && type === 'moving') {
+      if (this.isBeginner && this.highestY < 40) {
+        type = 'balcony';
+      } else if (this.highestY < 15 && type === 'moving') {
         type = 'balcony';
       }
       if (RISKY_TYPES.has(this.lastMainType) && RISKY_TYPES.has(type)) {
@@ -264,10 +267,12 @@ export class PlatformManager {
       const minWidth = 1.45 - lateDiff * 0.15;
       const width = isRest
         ? 4.5
-        : Math.max(
-            minWidth,
-            (type === 'balcony' ? 2.2 : 2.0) + earlyBonus - difficulty * 0.35 - lateDiff * 0.2
-          );
+        : this.isBeginner && this.highestY < 40
+          ? 2.8
+          : Math.max(
+              minWidth,
+              (type === 'balcony' ? 2.2 : 2.0) + earlyBonus - difficulty * 0.35 - lateDiff * 0.2
+            );
       const halfWidth = width * 0.5;
 
       // For static platforms, snap near-corner positions to an exact 90° L-corner!

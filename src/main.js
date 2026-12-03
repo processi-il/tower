@@ -68,6 +68,7 @@ const ui = {
   missionsDot: document.getElementById('missions-dot'),
   gameoverOverlay: document.getElementById('gameover-overlay'),
   overlayTitle: document.getElementById('overlay-title'),
+  gameoverReason: document.getElementById('gameover-reason'),
   finalHeight: document.getElementById('final-height'),
   finalScore: document.getElementById('final-score'),
   finalRecordGap: document.getElementById('final-record-gap'),

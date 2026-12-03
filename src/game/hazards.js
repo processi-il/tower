@@ -269,7 +269,7 @@ export class HazardManager {
     return this.windDir * (2.1 + lateDiff * 0.9) * 0.7;
   }
 
-  update(dt, time, player, cameraY, biomeId, platforms = []) {
+  update(dt, time, player, cameraY, biomeId, platforms = [], isBeginner = false) {
     if (biomeId === 'garden') {
       this.windActive = 0;
       this.windWarn = 0;
@@ -277,7 +277,7 @@ export class HazardManager {
         this.disposeHazard(this.hazards[i]);
         this.hazards.splice(i, 1);
       }
-      return false;
+      return null;
     }
 
     if (player.y + 18 >= this.nextGiantY) {
@@ -285,8 +285,9 @@ export class HazardManager {
       this.nextGiantY += 100;
     }
 
-    // 1. Falling hazard spawner (inizia lentamente ai 25m, accelera fino ai 500m)
-    if (player.y >= 25) {
+    // 1. Falling hazard spawner (inizia lentamente ai 25m, o 42m per prime partite)
+    const minFallY = isBeginner ? 42 : 25;
+    if (player.y >= minFallY) {
       this.fallingTimer -= dt;
       if (this.fallingTimer <= 0) {
         const lateDiff = Math.max(0, Math.min(1, (player.y - 220) / 280));
@@ -328,7 +329,7 @@ export class HazardManager {
     }
 
     // 3. Update hazards & check player collision
-    let hitPlayer = false;
+    let hitKind = null;
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
 
@@ -355,7 +356,7 @@ export class HazardManager {
           const ds = Math.abs(shortestSDiff(player.s, h.s));
           const dy = Math.abs(player.y + 0.45 - h.y);
           if (ds < h.radius + 0.28 && dy < h.radius + 0.38) {
-            hitPlayer = true;
+            hitKind = 'falling';
           }
         }
       } else if (h.kind === 'barricade') {
@@ -390,7 +391,7 @@ export class HazardManager {
         const ds = Math.abs(shortestSDiff(player.s, h.s));
         const dy = Math.abs(player.y + 0.45 - h.y);
         if (ds < h.halfWidth + 0.25 && dy < h.halfHeight + 0.35) {
-          hitPlayer = true;
+          hitKind = 'barricade';
         }
       } else if (h.kind === 'giant') {
         h.s = wrapS(h.s + h.speed * dt);
@@ -412,7 +413,7 @@ export class HazardManager {
         const ds = Math.abs(shortestSDiff(player.s, h.s));
         const dy = Math.abs(player.y + 0.45 - h.y);
         if (ds < h.halfWidth + 0.24 && dy < h.halfHeight + 0.34) {
-          hitPlayer = true;
+          hitKind = 'giant';
         }
       }
 
@@ -422,6 +423,6 @@ export class HazardManager {
       }
     }
 
-    return hitPlayer;
+    return hitKind;
   }
 }
