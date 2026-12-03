@@ -189,6 +189,9 @@ export function getAchievementProgress(def) {
 
 export function recordRunProgress(run) {
   ensureDailyState();
+  if (run.isDebugRun || run.gameMode === 'zen') {
+    return { completedMissions: [], unlockedAchievements: [] };
+  }
   const st = saveManager.data.stats;
   st.gamesPlayed += 1;
   st.totalTimeSec += Math.round(run.durationSec || 0);

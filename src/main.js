@@ -409,6 +409,7 @@ ui.resumeBtn?.addEventListener('click', () => {
 });
 ui.pauseRestartBtn?.addEventListener('click', () => {
   ui.pauseRestartBtn.blur();
+  game.finalizeAbandonedRun();
   startPlay(false);
 });
 ui.pauseHomeBtn?.addEventListener('click', () => {
@@ -511,13 +512,17 @@ game.onTowerChestCollected = (_type, shortName) => {
 
 game.onRunFinished = (summary) => {
   lastRunSummary = summary;
-  import('./ui/leaderboard.js').then(({ recordLocalLeaderboardEntry }) => {
-    recordLocalLeaderboardEntry({
-      mode: summary.mode,
-      meters: summary.meters,
-      score: summary.score,
+  if (!summary.isDebugRun) {
+    import('./ui/leaderboard.js').then(({ recordLocalLeaderboardEntry }) => {
+      recordLocalLeaderboardEntry({
+        mode: summary.mode,
+        meters: summary.meters,
+        score: summary.score,
+      });
     });
-  });
+  }
+
+  if (summary.abandoned) return;
 
   if (summary.gameMode === 'daily') {
     const dc = saveManager.data.dailyChallenge;

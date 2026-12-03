@@ -273,7 +273,7 @@ export function generateChestLoot({
       rewards.push({
         kind: 'boost',
         boostType,
-        name: boostType === 'shield' ? 'Scudo iniziale' : 'Magnete 50 m',
+        name: boostType === 'shield' ? 'Scudo iniziale' : 'Magnete 18 s',
         rarity: 'comune',
       });
     } else {

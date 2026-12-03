@@ -152,15 +152,15 @@ export class CollectibleManager {
     }
   }
 
-  spawnPowerup(s, y, forcedType = null) {
+  spawnPowerup(s, y, forcedType = null, maxLives = 3) {
     let type = forcedType;
     if (!type) {
-      const heartBonus = getUpgradeLevel('heart') * 0.06;
+      const heartBonus = maxLives > 1 ? getUpgradeLevel('heart') * 0.06 : 0;
       const r = this.rng();
       if (r < 0.24) type = 'magnet';
       else if (r < 0.48) type = 'shield';
       else if (r < 0.68) type = 'rocket';
-      else if (r < 0.86 - heartBonus) type = 'slowmo';
+      else if (r < 0.86 - heartBonus || maxLives <= 1) type = 'slowmo';
       else type = 'heart';
     }
 
@@ -206,7 +206,7 @@ export class CollectibleManager {
     });
   }
 
-  ensureGeneratedUpTo(targetY, platforms, mode = 'classic', isDebugRun = false) {
+  ensureGeneratedUpTo(targetY, platforms, mode = 'normal', isDebugRun = false, maxLives = 3) {
     // Genera monete lungo il percorso principale
     while (this.nextCoinY < targetY) {
       const candidate = platforms.find(
@@ -237,7 +237,7 @@ export class CollectibleManager {
         if (mode === 'zen') {
           type = this.rng() < 0.5 ? 'magnet' : 'rocket';
         }
-        this.spawnPowerup(candidate.s, candidate.y + candidate.topOffset + 1.15, type);
+        this.spawnPowerup(candidate.s, candidate.y + candidate.topOffset + 1.15, type, maxLives);
         this.nextPowerupY = candidate.y + 52 + this.rng() * 20;
       } else {
         this.nextPowerupY += 8;

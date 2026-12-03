@@ -487,16 +487,21 @@ export class Game {
     this.resetWorld();
     if (this.gameMode !== 'zen') {
       const ch = ensureChestState();
+      this.consumedPendingBoosts = { shield: false, magnet: false };
       if (ch.pendingBoosts?.shield > 0) {
         ch.pendingBoosts.shield -= 1;
+        this.consumedPendingBoosts.shield = true;
         this.powerups.shield = Math.max(this.powerups.shield, 12);
         saveManager.save();
       }
       if (ch.pendingBoosts?.magnet > 0) {
         ch.pendingBoosts.magnet -= 1;
+        this.consumedPendingBoosts.magnet = true;
         this.powerups.magnet = Math.max(this.powerups.magnet, 18);
         saveManager.save();
       }
+    } else {
+      this.consumedPendingBoosts = { shield: false, magnet: false };
     }
     if (this.ui.gameShell) {
       this.ui.gameShell.scrollLeft = 0;
@@ -515,6 +520,7 @@ export class Game {
   }
 
   goToHome() {
+    this.finalizeAbandonedRun();
     sound.setMusicState({ playing: false });
     this.clearInputs();
     this.state = 'menu';
@@ -644,27 +650,45 @@ export class Game {
     sound.gameOver();
   }
 
-  finishGameOver(title, desc) {
-    this.state = 'gameover';
-    this.gameOverTimestamp = performance.now();
-    this.clearInputs();
+  commitRunProgress(abandoned = false) {
     const meters = Math.floor(this.maxHeight);
     const mult = this.gameMode === 'suddendeath' ? 2 : 1;
     const totalScore = this.getCurrentScore() * mult;
     const prevBestMeters = this.getBestMeters();
+    const durationSec = (performance.now() - this.runStartTime) / 1000;
 
-    const bonusCoins = Math.round(this.runCoins * getCoinBonusMultiplier());
-    if (bonusCoins > 0) addCoins(bonusCoins);
+    if (abandoned && durationSec < 5 && this.consumedPendingBoosts) {
+      const ch = ensureChestState();
+      let refunded = false;
+      if (this.consumedPendingBoosts.shield) {
+        ch.pendingBoosts.shield = (ch.pendingBoosts.shield || 0) + 1;
+        refunded = true;
+      }
+      if (this.consumedPendingBoosts.magnet) {
+        ch.pendingBoosts.magnet = (ch.pendingBoosts.magnet || 0) + 1;
+        refunded = true;
+      }
+      this.consumedPendingBoosts = { shield: false, magnet: false };
+      if (refunded) saveManager.save();
+    }
+
+    let bonusCoins = 0;
+    if (!this.isDebugRun) {
+      bonusCoins = Math.round(this.runCoins * getCoinBonusMultiplier());
+      if (this.gameMode === 'zen') {
+        bonusCoins = Math.round(bonusCoins * 0.25);
+      }
+      if (bonusCoins > 0) addCoins(bonusCoins);
+    }
 
     if (meters > prevBestMeters || totalScore > this.getBestScore()) {
       this.setBestMeters(Math.max(meters, prevBestMeters), Math.max(totalScore, this.getBestScore()));
     }
 
-    const durationSec = (performance.now() - this.runStartTime) / 1000;
     const progressRes = recordRunProgress({
       meters,
       score: totalScore,
-      coins: bonusCoins,
+      coins: this.runCoins,
       maxCombo: this.maxCombo,
       perfectLandings: this.perfectLandings,
       totalLandings: this.totalLandings,
@@ -673,6 +697,7 @@ export class Game {
       visitedBiomes: Array.from(this.visitedBiomes),
       durationSec,
       mode: this.getActiveBestKey(),
+      gameMode: this.gameMode,
       isDebugRun: this.isDebugRun,
     });
 
@@ -682,11 +707,6 @@ export class Game {
       chestProgress = addUnlockMeters(meters);
       const msAwards = checkAndAwardHeightMilestones(this.getActiveBestKey(), meters);
       awardedChests.push(...msAwards);
-
-      if (this.collectedTowerChest) {
-        const res = awardChest(this.collectedTowerChest);
-        if (res) awardedChests.push(res);
-      }
 
       if (this.gameMode === 'daily' && meters >= 60) {
         const today = getTodayKey(0);
@@ -709,11 +729,36 @@ export class Game {
         biomeId: this.currentBiomeId,
         mode: this.getActiveBestKey(),
         gameMode: this.gameMode,
+        isDebugRun: this.isDebugRun,
+        abandoned,
         progressRes,
         chestProgress,
         awardedChests,
       });
     }
+
+    return { meters, totalScore, prevBestMeters, bonusCoins };
+  }
+
+  finalizeAbandonedRun() {
+    if (
+      this.state !== 'playing' &&
+      this.state !== 'paused' &&
+      this.state !== 'countdown' &&
+      this.state !== 'dying' &&
+      this.state !== 'checkpoint_offer'
+    ) {
+      return;
+    }
+    this.commitRunProgress(true);
+    this.state = 'menu';
+  }
+
+  finishGameOver(title, desc) {
+    this.state = 'gameover';
+    this.gameOverTimestamp = performance.now();
+    this.clearInputs();
+    const { meters, totalScore, prevBestMeters, bonusCoins } = this.commitRunProgress(false);
 
     if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = title;
     if (this.ui.finalScore) this.ui.finalScore.textContent = totalScore.toLocaleString('it-IT');
@@ -1075,6 +1120,8 @@ export class Game {
         this.hudCache.lives = livesKey;
         if (this.gameMode === 'zen') {
           this.ui.livesValue.innerHTML = '<span class="hud-lives-zen">∞</span>';
+        } else if (this.maxLives <= 1) {
+          this.ui.livesValue.innerHTML = '';
         } else {
           const alive = Math.max(0, this.lives);
           let html = '';
@@ -1364,7 +1411,8 @@ export class Game {
       aheadY,
       this.platformManager.platforms,
       this.gameMode,
-      this.isDebugRun
+      this.isDebugRun,
+      this.maxLives
     );
 
     if (this.gameMode !== 'zen') {
@@ -1580,7 +1628,7 @@ export class Game {
           }
         }
         if (activeKey) {
-          const maxDur = activeKey === 'magnet' ? getMagnetDuration() : activeKey === 'shield' ? getShieldDuration() : activeKey === 'rocket' ? 4.5 : 5.0;
+          const maxDur = activeKey === 'magnet' ? getMagnetDuration() : activeKey === 'shield' ? getShieldDuration() : activeKey === 'rocket' ? 2.6 : 5.0;
           const pct = Math.max(0, Math.min(1, this.powerups[activeKey] / maxDur));
           if (this.hudCache.powerup !== activeKey) {
             this.hudCache.powerup = activeKey;
@@ -1656,6 +1704,9 @@ export class Game {
       }
       if (picked.towerChest) {
         this.collectedTowerChest = picked.towerChest;
+        if (!this.isDebugRun && this.gameMode !== 'zen') {
+          awardChest(picked.towerChest);
+        }
         sound.powerup();
         if (typeof this.onTowerChestCollected === 'function') {
           this.onTowerChestCollected(picked.towerChest, CHEST_TYPES[picked.towerChest]?.shortName || 'Baule');
@@ -1702,8 +1753,10 @@ export class Game {
           this.triggerShake(0.22, 0.14);
           sound.shieldBreak();
         } else {
-          this.hadHitThisRun = true;
-          this.noHitMeters = Math.max(this.noHitMeters, Math.floor(this.maxHeight));
+          if (!this.hadHitThisRun) {
+            this.hadHitThisRun = true;
+            this.noHitMeters = Math.floor(this.maxHeight);
+          }
           this.combo = 0;
           this.lives -= 1;
           this.vibrate(40);
@@ -1807,7 +1860,7 @@ export class Game {
       }
 
       // Lava che sale nel bioma Vulcano (360m+)
-      if (this.currentBiomeId === 'volcano') {
+      if (this.currentBiomeId === 'volcano' && this.gameMode !== 'zen') {
         if (this.lavaY < this.player.y - 16) this.lavaY = this.player.y - 14;
         this.lavaY += dt * 1.35;
         this.lavaMesh.visible = true;
