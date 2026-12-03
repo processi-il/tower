@@ -281,6 +281,8 @@ export class Game {
     this.comboBonus = 0;
     this.groundedComboTimer = 0;
     this.perfectLandings = 0;
+    this.lastComboPlatId = null;
+    this.lastComboPlatY = startY;
     this.totalLandings = 0;
     this.cornerKicksCount = 0;
     this.hadHitThisRun = false;
@@ -539,6 +541,8 @@ export class Game {
     if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
     this.lives = Math.min(this.maxLives, 2);
     this.combo = 0;
+    this.lastComboPlatId = null;
+    this.lastComboPlatY = this.lastCheckpoint.y;
     this.player.s = this.lastCheckpoint.s;
     this.player.y = this.lastCheckpoint.y + 0.35;
     this.player.vs = 0;
@@ -1269,7 +1273,14 @@ export class Game {
               this.totalLandings += 1;
               this.groundedComboTimer = 0;
 
-              const isPerfect = distS <= 0.35;
+              // Conta perfetto e combo solo su una piattaforma nuova e più alta (evita punti infiniti sul posto)
+              const isNewHigherPlat =
+                plat.id !== this.lastComboPlatId && plat.y > this.lastComboPlatY + 0.5;
+              if (isNewHigherPlat) {
+                this.lastComboPlatId = plat.id;
+                this.lastComboPlatY = plat.y;
+              }
+              const isPerfect = isNewHigherPlat && distS <= 0.35;
               if (isPerfect) {
                 this.perfectLandings += 1;
                 this.combo += 1;
