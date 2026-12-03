@@ -827,7 +827,9 @@ export class Game {
     });
 
     window.addEventListener('keydown', (e) => {
-      if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
+      if (this.isPanelOpen()) return;
+
+      if (e.code === 'KeyP' && !e.repeat) {
         if (this.state === 'playing') {
           this.pause();
           return;
@@ -917,6 +919,14 @@ export class Game {
     this.canvas.addEventListener('pointerup', endDrag);
     this.canvas.addEventListener('pointercancel', endDrag);
     this.canvas.addEventListener('lostpointercapture', endDrag);
+  }
+
+  isPanelOpen() {
+    const modal = document.getElementById('modal-overlay');
+    if (modal && !modal.classList.contains('hidden')) return true;
+    const chest = document.getElementById('chest-open-overlay');
+    if (chest && !chest.classList.contains('hidden')) return true;
+    return false;
   }
 
   vibrate(ms) {

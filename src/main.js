@@ -438,6 +438,33 @@ ui.checkpointSkipBtn?.addEventListener('click', () => {
   game.declineCheckpointContinue();
 });
 
+// Gestore unico di Esc a priorità: pannello in cima -> baule -> pausa/ripresa
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || e.repeat) return;
+  const modalOverlay = document.getElementById('modal-overlay');
+  if (modalsInstance && modalOverlay && !modalOverlay.classList.contains('hidden')) {
+    e.preventDefault();
+    modalsInstance.close();
+    return;
+  }
+  if (chestOpenerInstance?.active) {
+    e.preventDefault();
+    if (chestOpenerInstance.phase === 'summary') {
+      chestOpenerInstance.close();
+    } else {
+      chestOpenerInstance.jumpToSummary();
+    }
+    return;
+  }
+  if (game.state === 'playing') {
+    e.preventDefault();
+    game.pause();
+  } else if (game.state === 'paused') {
+    e.preventDefault();
+    game.resume();
+  }
+});
+
 // Invito "Aggiungi alla Home" dopo la 3a partita
 let deferredInstallPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
