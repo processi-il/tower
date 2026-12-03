@@ -44,6 +44,8 @@ export class ChestOpener {
     this.lidRotVel = 0;
     this.bounceCount = 0;
     this.shakeTime = 0;
+    this._unitScale = new THREE.Vector3(1, 1, 1);
+    this._hiddenScreens = [];
 
     this.skipBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -55,6 +57,7 @@ export class ChestOpener {
   ensureScene() {
     if (this.scene) return;
     this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#080c18');
     const aspect = this.game.camera?.aspect || 9 / 16;
     this.camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 30);
     this.camera.position.set(0, 1.15, 3.6);
@@ -164,13 +167,24 @@ export class ChestOpener {
     this.rewardIndex = 0;
     this.bounceCount = 0;
     this.shakeTime = 0;
+    this._unitScale = new THREE.Vector3(1, 1, 1);
+    this._hiddenScreens = [];
 
     // Il contatore parte dalle monete prima del baule e sale verso quelle attuali
     this.targetCoins = getCoins();
     this.displayedCoins = Math.max(0, this.targetCoins - (loot.totalCoins || 0));
     this.updateCoinsLabel();
 
-    this.overlay.style.background = `radial-gradient(circle at 50% 45%, ${cfg.glowCss}33, rgba(8, 12, 24, 0.94) 70%)`;
+    this.overlay.style.background = `radial-gradient(circle at 50% 45%, ${cfg.glowCss}33, #080c18 72%)`;
+    this._hiddenScreens = [];
+    for (const id of ['home-screen', 'gameover-overlay', 'hud']) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+        el.inert = true;
+        this._hiddenScreens.push(el);
+      }
+    }
     this.overlay.classList.remove('hidden');
     this.promptEl.classList.add('hidden');
     this.cardEl.classList.add('hidden');
@@ -247,24 +261,25 @@ export class ChestOpener {
     const total = this.loot.rewards.length;
     this.counterEl.textContent = `${this.rewardIndex + 1}/${total}`;
 
+    const isCoins = rw.kind === 'coins';
     const rar = RARITY_META[rw.rarity] || RARITY_META.comune;
     const reduced = saveManager.data.settings.reducedMotion;
-    const isHighRar = rw.rarity === 'epico' || rw.rarity === 'leggendario';
+    const isHighRar = !isCoins && (rw.rarity === 'epico' || rw.rarity === 'leggendario');
 
-    sound.chestReveal(rw.rarity);
-    if (rw.rarity === 'leggendario') {
+    sound.chestReveal(isCoins ? 'comune' : rw.rarity);
+    if (!isCoins && rw.rarity === 'leggendario') {
       this.game.vibrate?.([30, 50, 45]);
     } else if (isHighRar) {
       this.game.vibrate?.(25);
     }
 
     if (isHighRar && !reduced) {
-      this.overlay.style.background = `radial-gradient(circle at 50% 45%, ${rar.color}55, rgba(8, 12, 24, 0.95) 70%)`;
+      this.overlay.style.background = `radial-gradient(circle at 50% 45%, ${rar.color}55, #080c18 72%)`;
       this.game.triggerConfetti?.();
     }
 
     const showRays =
-      rw.rarity === 'leggendario' && !reduced && this.game.graphicsQuality !== 'low';
+      !isCoins && rw.rarity === 'leggendario' && !reduced && this.game.graphicsQuality !== 'low';
     this.raysGroup.visible = showRays;
     if (showRays) {
       for (const r of this.raysGroup.children) r.material.color.set(rar.color);
@@ -288,14 +303,18 @@ export class ChestOpener {
       sound.coin();
     }
 
-    const title = rw.kind === 'coins' ? `+${rw.amount} Monete` : rw.name;
+    const title = isCoins ? `+${rw.amount} Monete` : rw.name;
     const badge = rw.isNew ? `<span class="reward-new-badge">NUOVO!</span>` : '';
+    const borderCol = isCoins ? '#facc15' : rar.color;
+    const pillHtml = isCoins
+      ? `<span class="reward-rar-pill" style="color:#facc15;border-color:#facc15">Monete</span>`
+      : `<span class="reward-rar-pill" style="color:${rar.color};border-color:${rar.color}">${rar.label}</span>`;
 
-    this.cardEl.style.borderColor = rar.color;
+    this.cardEl.style.borderColor = borderCol;
     this.cardEl.className = `chest-open-card ${reduced ? 'fade-in' : 'flip-in'}`;
     this.cardEl.innerHTML = `
       ${badge}
-      <span class="reward-rar-pill" style="color:${rar.color};border-color:${rar.color}">${rar.label}</span>
+      ${pillHtml}
       ${visualHtml}
       <strong class="reward-title">${title}</strong>
       <small class="reward-tap-hint">Tocca per continuare</small>
@@ -327,11 +346,14 @@ export class ChestOpener {
         const icoName =
           rw.kind === 'coins' ? 'coin' : rw.kind === 'boost' ? 'zap' : rw.category === 'skin' ? 'wardrobe' : 'gift';
         const label = rw.kind === 'coins' ? `+${rw.amount}` : rw.name;
+        const isCoins = rw.kind === 'coins';
+        const col = isCoins ? '#facc15' : rar.color;
+        const sub = isCoins ? 'Monete' : rar.label;
         return `
-          <div class="chest-sum-item" style="border-color:${rar.color}">
+          <div class="chest-sum-item" style="border-color:${col}">
             <div class="chest-sum-ico">${icon(icoName)}</div>
             <strong>${label}</strong>
-            <small style="color:${rar.color}">${rar.label}</small>
+            <small style="color:${col}">${sub}</small>
           </div>
         `;
       })
@@ -368,6 +390,11 @@ export class ChestOpener {
   close() {
     this.active = false;
     this.phase = 'idle';
+    for (const el of this._hiddenScreens) {
+      el.classList.remove('hidden');
+      el.inert = false;
+    }
+    this._hiddenScreens = [];
     this.game.customSceneOverride = null;
     this.disposeChestModel();
     this.clearParticles();
@@ -405,7 +432,7 @@ export class ChestOpener {
         y = Math.sin(u * Math.PI) * 0.2;
       }
       this.chestGroup.position.y = y;
-      this.chestGroup.scale.lerp(new THREE.Vector3(1, 1, 1), dt * 14);
+      this.chestGroup.scale.lerp(this._unitScale, dt * 14);
       if (t >= 1) {
         this.chestGroup.position.y = 0;
         this.phase = 'wait';
@@ -414,7 +441,7 @@ export class ChestOpener {
       }
     } else if (this.phase === 'wait' || this.phase === 'charge') {
       this.chestGroup.rotation.z = Math.sin(this.phaseTime * 5) * 0.04;
-      this.chestGroup.scale.lerp(new THREE.Vector3(1, 1, 1), dt * 12);
+      this.chestGroup.scale.lerp(this._unitScale, dt * 12);
       if (!low && !reduced) {
         this.raysGroup.visible = this.tapsDone > 0 || this.phase === 'wait';
         this.raysGroup.rotation.z += dt * (0.4 + this.tapsDone * 0.5);

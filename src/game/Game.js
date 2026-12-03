@@ -748,17 +748,8 @@ export class Game {
     }
 
     // Coriandoli leggeri per nuovo record
-    if (isNewRecord && !saveManager.data.settings.reducedMotion && this.ui.confettiLayer) {
-      const colors = ['#facc15', '#f97316', '#38bdf8', '#22c55e', '#ec4899'];
-      let html = '';
-      for (let i = 0; i < 24; i++) {
-        const left = Math.round((i / 24) * 100 + (Math.random() * 4 - 2));
-        const delay = (Math.random() * 0.45).toFixed(2);
-        const col = colors[i % colors.length];
-        html += `<span class="confetti-piece" style="left:${left}%;background:${col};animation-delay:${delay}s"></span>`;
-      }
-      this.ui.confettiLayer.innerHTML = html;
-      this.ui.confettiLayer.classList.remove('hidden');
+    if (isNewRecord && !saveManager.data.settings.reducedMotion) {
+      this.triggerConfetti();
     } else if (this.ui.confettiLayer) {
       this.ui.confettiLayer.classList.add('hidden');
     }
@@ -934,6 +925,20 @@ export class Game {
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
       navigator.vibrate(ms);
     }
+  }
+
+  triggerConfetti() {
+    if (saveManager.data.settings.reducedMotion || !this.ui.confettiLayer) return;
+    const colors = ['#facc15', '#38bdf8', '#f472b6', '#4ade80', '#fb923c'];
+    let html = '';
+    for (let i = 0; i < 24; i++) {
+      const left = Math.round((i / 24) * 100 + (Math.random() * 4 - 2));
+      const delay = (Math.random() * 0.45).toFixed(2);
+      const col = colors[i % colors.length];
+      html += `<span class="confetti-piece" style="left:${left}%;background:${col};animation-delay:${delay}s"></span>`;
+    }
+    this.ui.confettiLayer.innerHTML = html;
+    this.ui.confettiLayer.classList.remove('hidden');
   }
 
   triggerShake(intensity = 0.25, duration = 0.15) {
