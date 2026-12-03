@@ -565,16 +565,35 @@ export class Game {
     this.combo = 0;
     this.lastComboPlatId = null;
     this.lastComboPlatY = this.lastCheckpoint.y;
-    this.player.s = this.lastCheckpoint.s;
-    this.player.y = this.lastCheckpoint.y + 0.35;
+    const cpS = this.lastCheckpoint.s;
+    const cpTopY = this.lastCheckpoint.y;
+    const hasPlat = this.platformManager.platforms.some(
+      (pl) =>
+        !pl.broken &&
+        Math.abs(pl.y + pl.topOffset - cpTopY) < 0.6 &&
+        Math.abs(shortestSDiff(pl.s, cpS)) <= pl.halfWidth + 0.4
+    );
+    if (!hasPlat) {
+      this.platformManager.spawnPlatform({
+        s: cpS,
+        y: Math.max(0, cpTopY - 0.14),
+        width: 3.6,
+        type: 'balcony',
+        isRest: true,
+      });
+    }
+    this.player.s = cpS;
+    this.player.y = cpTopY + 0.35;
     this.player.vs = 0;
     this.player.vy = 0;
     this.player.grounded = false;
     this.player.invulnTimer = 2.0;
-    this.cameraY = Math.max(this.cameraY, this.player.y + 1.2);
+    this.cameraY = this.player.y + 1.2;
     this.cameraAngVel = 0;
     this.cameraYVel = 0;
     this.smoothVs = 0;
+    this.lavaY = this.player.y - 14;
+    if (this.lavaMesh) this.lavaMesh.position.y = this.lavaY;
     this.state = 'playing';
     this.syncPlayerMesh(0.016);
     this.updateCamera(0.016, true);
@@ -595,6 +614,7 @@ export class Game {
     if (
       !this.checkpointUsed &&
       this.lastCheckpoint &&
+      getCoins() >= CHECKPOINT_COST &&
       this.gameMode !== 'suddendeath' &&
       this.gameMode !== 'zen' &&
       this.ui.checkpointOverlay

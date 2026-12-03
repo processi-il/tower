@@ -183,6 +183,7 @@ export class PlatformManager {
     this.seed = seed >>> 0;
     this.rng = mulberry32(this.seed);
     this.nextRestY = startY + 25 + this.rng() * 10;
+    this.nextCheckpointRestY = Math.floor(startY / 50 + 1) * 50;
 
     // Starting balcony on front face
     this.spawnPlatform({
@@ -247,10 +248,16 @@ export class PlatformManager {
 
       const lateDiff = Math.max(0, Math.min(1, (this.highestY - 220) / 280));
       const earlyBonus = this.highestY < 40 ? 0.35 : 0;
-      const isRest = nextY >= this.nextRestY;
+      const isCheckpointRest = nextY >= this.nextCheckpointRestY;
+      const isRest = isCheckpointRest || nextY >= this.nextRestY;
+      if (isCheckpointRest) {
+        this.nextCheckpointRestY += 50;
+      }
       if (isRest) {
         type = 'balcony';
-        this.nextRestY = nextY + 25 + this.rng() * 10;
+        if (nextY >= this.nextRestY) {
+          this.nextRestY = nextY + 25 + this.rng() * 10;
+        }
       }
       const minWidth = 1.45 - lateDiff * 0.15;
       const width = isRest

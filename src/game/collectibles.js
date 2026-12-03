@@ -250,12 +250,14 @@ export class CollectibleManager {
         (p) =>
           !p.broken &&
           p.isMainPath &&
-          (p.type === 'balcony' || p.type === 'steel') &&
+          (p.isRest || p.type === 'balcony') &&
           p.y >= this.nextCheckpointY - 3 &&
           p.y <= this.nextCheckpointY + 5
       );
       if (candidate) {
         this.spawnCheckpointFlag(candidate);
+        this.nextCheckpointY += 50;
+      } else if (targetY > this.nextCheckpointY + 8) {
         this.nextCheckpointY += 50;
       } else {
         break;
