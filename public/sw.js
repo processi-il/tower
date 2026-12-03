@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tower-climb-v1';
+const CACHE_NAME = 'tower-climb-v3';
 const ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -19,6 +19,32 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/src/') || url.pathname.startsWith('/@')) return;
+
+  const isHtml =
+    event.request.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    url.pathname.endsWith('.html');
+
+  if (isHtml) {
+    // Network-first per index.html così un nuovo deploy aggiorna subito la pagina
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Cache-first per asset con hash della build (/assets/, /fonts/)
   event.respondWith(
     caches.match(event.request).then((cached) => {
       return (

@@ -15,7 +15,6 @@ import {
 import {
   ensureDailyState,
   getTodayKey,
-  dateToSeed,
   getTimeUntilMidnightText,
   claimMission,
   claimDailyChest,
@@ -23,7 +22,37 @@ import {
   getAchievementProgress,
 } from '../game/missions.js';
 import { getLocalLeaderboard } from './leaderboard.js';
-import { shareRunResult } from './share.js';
+import { icon } from './icons.js';
+
+const skinThumbCache = {};
+
+function getSkinThumb(skinId) {
+  if (skinThumbCache[skinId]) return skinThumbCache[skinId];
+  try {
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setSize(96, 96, false);
+    const scene = new THREE.Scene();
+    const cam = new THREE.PerspectiveCamera(36, 1, 0.1, 20);
+    cam.position.set(0.3, 0.72, 2.2);
+    cam.lookAt(0, 0.48, 0);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.1));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.0);
+    dir.position.set(2, 3, 2);
+    scene.add(dir);
+
+    const rig = createVoxelPlayer();
+    applySkinToRig(rig, skinId);
+    rig.root.rotation.y = 0.35;
+    scene.add(rig.root);
+    renderer.render(scene, cam);
+    const url = renderer.domElement.toDataURL('image/png');
+    renderer.dispose();
+    skinThumbCache[skinId] = url;
+    return url;
+  } catch {
+    return '';
+  }
+}
 
 export class ModalManager {
   constructor(game, onStartDaily, onReplayTutorial, onSyncMenu) {
@@ -33,6 +62,8 @@ export class ModalManager {
     this.onSyncMenu = onSyncMenu;
 
     this.overlay = document.getElementById('modal-overlay');
+    this.sheet = document.getElementById('modal-sheet');
+    this.dragHandle = document.getElementById('modal-drag-handle');
     this.titleEl = document.getElementById('modal-title');
     this.coinsEl = document.getElementById('modal-coins');
     this.bodyEl = document.getElementById('modal-body');
@@ -44,21 +75,51 @@ export class ModalManager {
     this.previewRig = null;
     this.previewRaf = null;
     this.activeModal = null;
+    this.selectedSkinId = saveManager.data.collection.equippedSkin;
 
     this.closeBtn?.addEventListener('click', () => this.close());
     this.overlay?.addEventListener('click', (e) => {
       if (e.target === this.overlay) this.close();
     });
+
+    // Trascina verso il basso per chiudere il bottom sheet
+    let dragStartY = null;
+    this.dragHandle?.addEventListener('pointerdown', (e) => {
+      dragStartY = e.clientY;
+      this.dragHandle.setPointerCapture(e.pointerId);
+    });
+    this.dragHandle?.addEventListener('pointermove', (e) => {
+      if (dragStartY === null || !this.sheet) return;
+      const dy = Math.max(0, e.clientY - dragStartY);
+      this.sheet.style.transform = `translateY(${dy}px)`;
+    });
+    const endDrag = (e) => {
+      if (dragStartY === null || !this.sheet) return;
+      const dy = e.clientY - dragStartY;
+      dragStartY = null;
+      this.sheet.style.transform = '';
+      if (dy > 80) this.close();
+    };
+    this.dragHandle?.addEventListener('pointerup', endDrag);
+    this.dragHandle?.addEventListener('pointercancel', endDrag);
   }
 
-  open(type) {
+  open(type, subTab = null) {
     this.activeModal = type;
     this.updateCoinsHeader();
     this.overlay.classList.remove('hidden');
-    if (type === 'wardrobe') this.renderWardrobe('skins');
-    else if (type === 'missions') this.renderMissions();
-    else if (type === 'progress') this.renderProgress('achievements');
-    else if (type === 'settings') this.renderSettings();
+    if (type === 'wardrobe') {
+      this.selectedSkinId = saveManager.data.collection.equippedSkin;
+      this.renderWardrobe(subTab || 'skins');
+    } else if (type === 'shop') {
+      this.renderWardrobe('upgrades');
+    } else if (type === 'missions') {
+      this.renderMissions();
+    } else if (type === 'progress') {
+      this.renderProgress(subTab || 'achievements');
+    } else if (type === 'settings') {
+      this.renderSettings();
+    }
   }
 
   close() {
@@ -69,7 +130,7 @@ export class ModalManager {
   }
 
   updateCoinsHeader() {
-    if (this.coinsEl) this.coinsEl.textContent = `🪙 ${getCoins()}`;
+    if (this.coinsEl) this.coinsEl.innerHTML = `${icon('coin')} <span>${getCoins()}</span>`;
   }
 
   stopPreview() {
@@ -86,11 +147,11 @@ export class ModalManager {
     this.previewRig = null;
   }
 
-  startPreview(canvas) {
+  startPreview(canvas, skinId) {
     this.stopPreview();
     if (!canvas) return;
     this.previewRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-    this.previewRenderer.setSize(150, 150, false);
+    this.previewRenderer.setSize(120, 120, false);
     this.previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     this.previewScene = new THREE.Scene();
@@ -104,7 +165,7 @@ export class ModalManager {
     this.previewScene.add(hemi, dir);
 
     this.previewRig = createVoxelPlayer();
-    applySkinToRig(this.previewRig, saveManager.data.collection.equippedSkin);
+    applySkinToRig(this.previewRig, skinId || saveManager.data.collection.equippedSkin);
     this.previewScene.add(this.previewRig.root);
 
     const tick = () => {
@@ -119,66 +180,96 @@ export class ModalManager {
   }
 
   renderWardrobe(tab = 'skins') {
-    this.titleEl.textContent = 'ARMADIO & NEGOZIO';
+    this.titleEl.textContent = tab === 'upgrades' ? 'NEGOZIO' : 'ARMADIO';
     this.updateCoinsHeader();
     const col = saveManager.data.collection;
 
+    const selSkin = SKINS.find((s) => s.id === this.selectedSkinId) || SKINS[0];
+    const selUnlocked = col.unlockedSkins.includes(selSkin.id);
+    const selEquipped = col.equippedSkin === selSkin.id;
+
+    const heroHtml =
+      tab === 'skins'
+        ? `
+      <div class="wardrobe-hero">
+        <canvas id="wardrobe-preview-canvas" width="120" height="120"></canvas>
+        <div class="wardrobe-hero-info">
+          <strong>${selSkin.name}</strong>
+          <small>${selUnlocked ? (selEquipped ? 'Indossato ora' : 'Pronto da indossare') : selSkin.unlockText}</small>
+          <button id="hero-skin-action" class="mini-btn ${selEquipped ? '' : 'primary'}" ${selEquipped ? 'disabled' : ''}>
+            ${selEquipped ? `${icon('check')} Indossato` : selUnlocked ? 'Indossa' : `Sblocca — ${selSkin.cost}`}
+          </button>
+        </div>
+      </div>`
+        : '';
+
     this.bodyEl.innerHTML = `
-      <div class="wardrobe-preview-wrap">
-        <canvas id="wardrobe-preview-canvas" width="150" height="150"></canvas>
-      </div>
+      ${heroHtml}
       <div class="modal-tabs">
-        <button class="tab-btn ${tab === 'skins' ? 'active' : ''}" data-tab="skins">Skin</button>
-        <button class="tab-btn ${tab === 'trails' ? 'active' : ''}" data-tab="trails">Scie</button>
-        <button class="tab-btn ${tab === 'landings' ? 'active' : ''}" data-tab="landings">Effetti</button>
-        <button class="tab-btn ${tab === 'upgrades' ? 'active' : ''}" data-tab="upgrades">Potenzia</button>
+        <button class="tab-chip ${tab === 'skins' ? 'active' : ''}" data-tab="skins">Skin</button>
+        <button class="tab-chip ${tab === 'trails' ? 'active' : ''}" data-tab="trails">Scie</button>
+        <button class="tab-chip ${tab === 'landings' ? 'active' : ''}" data-tab="landings">Effetti</button>
+        <button class="tab-chip ${tab === 'upgrades' ? 'active' : ''}" data-tab="upgrades">Potenziamenti</button>
       </div>
-      <div id="wardrobe-grid" class="modal-list"></div>
+      <div id="wardrobe-grid"></div>
     `;
 
-    this.startPreview(this.bodyEl.querySelector('#wardrobe-preview-canvas'));
+    if (tab === 'skins') {
+      this.startPreview(this.bodyEl.querySelector('#wardrobe-preview-canvas'), selSkin.id);
+      this.bodyEl.querySelector('#hero-skin-action')?.addEventListener('click', () => {
+        if (equipOrBuySkin(selSkin.id)) {
+          sound.coin();
+          this.game.vibrate?.(18);
+          this.game.refreshPlayerSkin();
+          this.renderWardrobe('skins');
+        }
+      });
+    } else {
+      this.stopPreview();
+    }
 
-    this.bodyEl.querySelectorAll('.tab-btn').forEach((btn) => {
+    this.bodyEl.querySelectorAll('.tab-chip').forEach((btn) => {
       btn.addEventListener('click', () => this.renderWardrobe(btn.dataset.tab));
     });
 
     const grid = this.bodyEl.querySelector('#wardrobe-grid');
 
     if (tab === 'skins') {
+      grid.className = 'wardrobe-grid-3';
       grid.innerHTML = SKINS.map((s) => {
         const unlocked = col.unlockedSkins.includes(s.id);
         const equipped = col.equippedSkin === s.id;
+        const selected = this.selectedSkinId === s.id;
+        const thumb = getSkinThumb(s.id);
+        const statusHtml = equipped
+          ? `<span class="skin-card-status ok">${icon('check')} Indossato</span>`
+          : unlocked
+            ? `<span class="skin-card-status ok">Sbloccato</span>`
+            : `<span class="skin-card-status">${s.cost > 0 ? `${icon('coin')} ${s.cost}` : `${icon('lock')} Bloccato`}</span>`;
         return `
-          <div class="item-row ${equipped ? 'equipped' : ''}">
-            <div>
-              <strong>${s.name}</strong>
-              <small>${unlocked ? (equipped ? 'Equipaggiata' : 'Sbloccata') : s.unlockText}</small>
-            </div>
-            <button class="mini-btn" data-id="${s.id}" ${equipped ? 'disabled' : ''}>
-              ${equipped ? 'IN USO' : unlocked ? 'USA' : `🪙 ${s.cost}`}
-            </button>
-          </div>
+          <button class="skin-card ${equipped ? 'equipped' : ''} ${selected ? 'selected' : ''}" data-id="${s.id}" type="button">
+            ${thumb ? `<img class="skin-thumb" src="${thumb}" alt="${s.name}" />` : ''}
+            <strong>${s.name}</strong>
+            ${statusHtml}
+          </button>
         `;
       }).join('');
-      grid.querySelectorAll('.mini-btn').forEach((btn) => {
+      grid.querySelectorAll('.skin-card').forEach((btn) => {
         btn.addEventListener('click', () => {
-          if (equipOrBuySkin(btn.dataset.id)) {
-            sound.coin();
-            this.game.refreshPlayerSkin();
-            if (this.previewRig) applySkinToRig(this.previewRig, saveManager.data.collection.equippedSkin);
-            this.renderWardrobe('skins');
-          }
+          this.selectedSkinId = btn.dataset.id;
+          this.renderWardrobe('skins');
         });
       });
     } else if (tab === 'trails') {
+      grid.className = 'item-list';
       grid.innerHTML = TRAILS.map((t) => {
         const unlocked = col.unlockedTrails.includes(t.id);
         const equipped = col.equippedTrail === t.id;
         return `
           <div class="item-row ${equipped ? 'equipped' : ''}">
-            <div><strong>${t.name}</strong><small>${unlocked ? 'Disponibile' : `${t.cost} 🪙`}</small></div>
-            <button class="mini-btn" data-id="${t.id}" ${equipped ? 'disabled' : ''}>
-              ${equipped ? 'IN USO' : unlocked ? 'USA' : `🪙 ${t.cost}`}
+            <div><strong>${t.name}</strong><small>${unlocked ? 'Disponibile' : `${t.cost} monete`}</small></div>
+            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${t.id}" ${equipped ? 'disabled' : ''}>
+              ${equipped ? `${icon('check')} Indossato` : unlocked ? 'Indossa' : `${icon('coin')} ${t.cost}`}
             </button>
           </div>
         `;
@@ -187,19 +278,21 @@ export class ModalManager {
         btn.addEventListener('click', () => {
           if (equipOrBuyTrail(btn.dataset.id)) {
             sound.coin();
+            this.game.vibrate?.(18);
             this.renderWardrobe('trails');
           }
         });
       });
     } else if (tab === 'landings') {
+      grid.className = 'item-list';
       grid.innerHTML = LANDINGS.map((l) => {
         const unlocked = col.unlockedLandings.includes(l.id);
         const equipped = col.equippedLanding === l.id;
         return `
           <div class="item-row ${equipped ? 'equipped' : ''}">
-            <div><strong>${l.name}</strong><small>${unlocked ? 'Disponibile' : `${l.cost} 🪙`}</small></div>
-            <button class="mini-btn" data-id="${l.id}" ${equipped ? 'disabled' : ''}>
-              ${equipped ? 'IN USO' : unlocked ? 'USA' : `🪙 ${l.cost}`}
+            <div><strong>${l.name}</strong><small>${unlocked ? 'Disponibile' : `${l.cost} monete`}</small></div>
+            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${l.id}" ${equipped ? 'disabled' : ''}>
+              ${equipped ? `${icon('check')} Indossato` : unlocked ? 'Indossa' : `${icon('coin')} ${l.cost}`}
             </button>
           </div>
         `;
@@ -208,22 +301,24 @@ export class ModalManager {
         btn.addEventListener('click', () => {
           if (equipOrBuyLanding(btn.dataset.id)) {
             sound.coin();
+            this.game.vibrate?.(18);
             this.renderWardrobe('landings');
           }
         });
       });
     } else if (tab === 'upgrades') {
+      grid.className = 'item-list';
       grid.innerHTML = UPGRADE_DEFS.map((u) => {
         const lvl = getUpgradeLevel(u.id);
         const cost = getUpgradeCost(u);
         return `
           <div class="item-row">
             <div>
-              <strong>${u.icon} ${u.name} (Lv.${lvl}/${u.maxLevel})</strong>
+              <strong>${u.name} (${lvl}/${u.maxLevel})</strong>
               <small>${u.desc}</small>
             </div>
-            <button class="mini-btn" data-id="${u.id}" ${cost === null ? 'disabled' : ''}>
-              ${cost === null ? 'MAX' : `🪙 ${cost}`}
+            <button class="mini-btn ${cost !== null ? 'primary' : ''}" data-id="${u.id}" ${cost === null ? 'disabled' : ''}>
+              ${cost === null ? 'MAX' : `${icon('coin')} ${cost}`}
             </button>
           </div>
         `;
@@ -232,6 +327,7 @@ export class ModalManager {
         btn.addEventListener('click', () => {
           if (buyUpgrade(btn.dataset.id)) {
             sound.powerup();
+            this.game.vibrate?.(18);
             this.renderWardrobe('upgrades');
           }
         });
@@ -242,7 +338,7 @@ export class ModalManager {
   renderMissions() {
     this.stopPreview();
     ensureDailyState();
-    this.titleEl.textContent = 'MISSIONI & SFIDA';
+    this.titleEl.textContent = 'MISSIONI';
     this.updateCoinsHeader();
     const today = getTodayKey(0);
     const mData = saveManager.data.missions;
@@ -251,20 +347,16 @@ export class ModalManager {
     const chestClaimed = mData.chestClaimedDate === today;
 
     this.bodyEl.innerHTML = `
-      <div class="mission-header-info">
-        <span>🔥 Serie: <strong>${mData.streak || 0}/7 giorni</strong></span>
-        <span>⏳ Nuove tra ${getTimeUntilMidnightText()}</span>
-      </div>
-      <div class="chest-card">
+      <div class="chest-banner">
         <div>
-          <strong>🎁 Baule Giornaliero (${mData.chestProgress}/3)</strong>
-          <small>Completa tutte e 3 le missioni per +120 🪙</small>
+          <strong>${icon('gift')} Baule Giornaliero (${mData.chestProgress}/3)</strong>
+          <small>Serie ${mData.streak || 0}/7 gg • Nuove tra ${getTimeUntilMidnightText()}</small>
         </div>
-        <button id="claim-chest-btn" class="mini-btn" ${chestReady ? '' : 'disabled'}>
-          ${chestClaimed ? 'APERTO' : chestReady ? 'APRI!' : `${mData.chestProgress}/3`}
+        <button id="claim-chest-btn" class="mini-btn ${chestReady ? 'primary' : ''}" ${chestReady ? '' : 'disabled'}>
+          ${chestClaimed ? 'Aperto' : chestReady ? 'Apri +120' : `${mData.chestProgress}/3`}
         </button>
       </div>
-      <div class="modal-list">
+      <div class="item-list" style="margin-bottom:10px;">
         ${mData.items
           .map((m) => {
             const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
@@ -273,11 +365,11 @@ export class ModalManager {
               <div class="item-row ${m.claimed ? 'equipped' : ''}">
                 <div style="flex:1">
                   <strong>${m.title}</strong>
-                  <div class="prog-bar"><div class="prog-fill" style="width:${pct}%"></div></div>
-                  <small>${m.progress}/${m.target} • Premio: +${m.reward} 🪙</small>
+                  <small>${m.progress}/${m.target} • +${m.reward} monete</small>
+                  <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
                 </div>
-                <button class="mini-btn claim-mission-btn" data-id="${m.id}" ${ready ? '' : 'disabled'}>
-                  ${m.claimed ? 'FATTO' : ready ? 'RITIRA' : `${pct}%`}
+                <button class="mini-btn ${ready ? 'primary' : ''} claim-mission-btn" data-id="${m.id}" ${ready ? '' : 'disabled'}>
+                  ${m.claimed ? icon('check') : ready ? 'Ritira' : `${pct}%`}
                 </button>
               </div>
             `;
@@ -286,19 +378,17 @@ export class ModalManager {
       </div>
       <div class="daily-card">
         <div>
-          <strong>📅 Sfida del Giorno</strong>
+          <strong>Sfida del Giorno</strong>
           <small>Oggi: ${dc.bestMetersToday} m • Ieri: ${dc.bestMetersYesterday} m</small>
         </div>
-        <div style="display:flex;gap:6px;">
-          <button id="play-daily-btn" class="mini-btn">${dc.officialPlayed ? 'ALLENATI' : 'GIOCA!'}</button>
-          <button id="share-daily-btn" class="mini-btn">INVITA</button>
-        </div>
+        <button id="play-daily-btn" class="mini-btn primary">GIOCA</button>
       </div>
     `;
 
     this.bodyEl.querySelector('#claim-chest-btn')?.addEventListener('click', () => {
       if (claimDailyChest()) {
         sound.newRecord();
+        this.game.vibrate?.(20);
         this.renderMissions();
       }
     });
@@ -307,6 +397,7 @@ export class ModalManager {
       btn.addEventListener('click', () => {
         if (claimMission(btn.dataset.id) > 0) {
           sound.coin();
+          this.game.vibrate?.(15);
           this.renderMissions();
         }
       });
@@ -316,35 +407,23 @@ export class ModalManager {
       this.close();
       this.onStartDaily?.();
     });
-
-    this.bodyEl.querySelector('#share-daily-btn')?.addEventListener('click', () => {
-      const seed = dateToSeed('daily_' + today);
-      shareRunResult({
-        meters: dc.bestMetersToday,
-        score: dc.bestScoreToday,
-        biomeName: 'Sfida del Giorno',
-        skinName: 'Tower Climb',
-        isDaily: true,
-        seed,
-      });
-    });
   }
 
   renderProgress(tab = 'achievements') {
     this.stopPreview();
-    this.titleEl.textContent = 'TRAGUARDI & RECORD';
+    this.titleEl.textContent = 'RECORD';
     this.updateCoinsHeader();
 
     this.bodyEl.innerHTML = `
       <div class="modal-tabs">
-        <button class="tab-btn ${tab === 'achievements' ? 'active' : ''}" data-tab="achievements">Traguardi</button>
-        <button class="tab-btn ${tab === 'stats' ? 'active' : ''}" data-tab="stats">Statistiche</button>
-        <button class="tab-btn ${tab === 'leaderboard' ? 'active' : ''}" data-tab="leaderboard">Classifica</button>
+        <button class="tab-chip ${tab === 'achievements' ? 'active' : ''}" data-tab="achievements">Traguardi</button>
+        <button class="tab-chip ${tab === 'stats' ? 'active' : ''}" data-tab="stats">Statistiche</button>
+        <button class="tab-chip ${tab === 'leaderboard' ? 'active' : ''}" data-tab="leaderboard">Classifica</button>
       </div>
-      <div id="progress-content" class="modal-list"></div>
+      <div id="progress-content" class="item-list"></div>
     `;
 
-    this.bodyEl.querySelectorAll('.tab-btn').forEach((btn) => {
+    this.bodyEl.querySelectorAll('.tab-chip').forEach((btn) => {
       btn.addEventListener('click', () => this.renderProgress(btn.dataset.tab));
     });
 
@@ -356,19 +435,19 @@ export class ModalManager {
         const nextGoal = tier < 3 ? def.tiers[tier] : def.tiers[2];
         const ratio = Math.min(1, val / Math.max(1, nextGoal));
         return { def, val, tier, nextGoal, ratio };
-      }).sort((a, b) => (a.tier === 3 ? -1 : 1) - (b.tier === 3 ? -1 : 1) || b.ratio - a.ratio);
+      }).sort((a, b) => (a.tier === 3 ? 1 : 0) - (b.tier === 3 ? 1 : 0) || b.ratio - a.ratio);
 
-      const medals = ['⚪', '🥉', '🥈', '🥇'];
+      const medalIcons = ['', icon('medalBronze'), icon('medalSilver'), icon('medalGold')];
       content.innerHTML = sorted
         .map(
           (item) => `
           <div class="item-row">
             <div style="flex:1">
-              <strong>${medals[item.tier]} ${item.def.title}</strong>
+              <strong style="display:flex;align-items:center;gap:6px;">${medalIcons[item.tier]} ${item.def.title}</strong>
               <small>${item.def.desc}: ${item.val}/${item.nextGoal}</small>
-              <div class="prog-bar"><div class="prog-fill" style="width:${Math.round(item.ratio * 100)}%"></div></div>
+              <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${Math.round(item.ratio * 100)}%"></div></div>
             </div>
-            <span class="tier-tag">${item.tier === 3 ? 'ORO' : `+${item.def.rewards[item.tier]} 🪙`}</span>
+            <span class="mini-btn">${item.tier === 3 ? 'ORO' : `+${item.def.rewards[item.tier]}`}</span>
           </div>
         `
         )
@@ -379,14 +458,12 @@ export class ModalManager {
       const perfPct = st.totalLandings > 0 ? Math.round((st.perfectLandings / st.totalLandings) * 100) : 0;
       const mins = Math.floor((st.totalTimeSec || 0) / 60);
       content.innerHTML = `
-        <div class="stats-grid">
-          <div class="stat-box"><span>Partite giocate</span><strong>${st.gamesPlayed}</strong></div>
-          <div class="stat-box"><span>Tempo totale</span><strong>${mins} min</strong></div>
-          <div class="stat-box"><span>Altezza media</span><strong>${avgM} m</strong></div>
-          <div class="stat-box"><span>Combo massima</span><strong>×${Math.max(1, st.maxCombo)}</strong></div>
-          <div class="stat-box"><span>Atterraggi perfetti</span><strong>${perfPct}%</strong></div>
-          <div class="stat-box"><span>Biomi visitati</span><strong>${(st.visitedBiomes || []).length}</strong></div>
-        </div>
+        <div class="item-row"><span>Partite giocate</span><strong>${st.gamesPlayed}</strong></div>
+        <div class="item-row"><span>Tempo totale</span><strong>${mins} min</strong></div>
+        <div class="item-row"><span>Altezza media</span><strong>${avgM} m</strong></div>
+        <div class="item-row"><span>Combo massima</span><strong>×${Math.max(1, st.maxCombo)}</strong></div>
+        <div class="item-row"><span>Atterraggi perfetti</span><strong>${perfPct}%</strong></div>
+        <div class="item-row"><span>Biomi visitati</span><strong>${(st.visitedBiomes || []).length}</strong></div>
       `;
     } else if (tab === 'leaderboard') {
       const modeKey = this.game.getActiveBestKey();
@@ -397,12 +474,12 @@ export class ModalManager {
               (e, idx) => `
             <div class="item-row">
               <strong>#${idx + 1} — ${e.meters} m</strong>
-              <span>${e.score.toLocaleString('it-IT')} pt • ${e.date}</span>
+              <small>${e.score.toLocaleString('it-IT')} pt • ${e.date}</small>
             </div>
           `
             )
             .join('')
-        : '<p class="empty-msg">Nessuna partita registrata ancora in questa modalità.</p>';
+        : '<p style="text-align:center;color:var(--text-muted);font-size:13px;">Nessuna partita registrata ancora.</p>';
     }
   }
 
@@ -411,39 +488,105 @@ export class ModalManager {
     this.titleEl.textContent = 'IMPOSTAZIONI';
     this.updateCoinsHeader();
     const s = saveManager.data.settings;
+    const ctrl = this.game.controlMode;
 
     this.bodyEl.innerHTML = `
-      <div class="modal-list">
-        <div class="item-row">
-          <label for="set-music">🎵 Musica</label>
-          <input id="set-music" type="range" min="0" max="100" value="${Math.round(s.musicVolume * 100)}" />
-        </div>
-        <div class="item-row">
-          <label for="set-sfx">🔊 Effetti</label>
-          <input id="set-sfx" type="range" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" />
-        </div>
-        <div class="item-row">
-          <span>📳 Vibrazione</span>
-          <button id="set-vib" class="mini-btn">${s.vibration ? 'ON' : 'OFF'}</button>
-        </div>
-        <div class="item-row">
-          <span>✨ Riduzione effetti (Accessibilità)</span>
-          <button id="set-red" class="mini-btn">${s.reducedMotion ? 'ON' : 'OFF'}</button>
-        </div>
-        <div class="item-row">
-          <span>✋ Controlli mancini</span>
-          <button id="set-left" class="mini-btn">${s.leftHanded ? 'ON' : 'OFF'}</button>
-        </div>
-        <div class="item-row">
-          <span>🎨 Qualità grafica</span>
-          <button id="set-qual" class="mini-btn">${s.graphicsQuality.toUpperCase()}</button>
-        </div>
-        <div class="item-row">
-          <span>❓ Tutorial iniziale</span>
-          <button id="set-tut" class="mini-btn">RIVEDI</button>
+      <div class="settings-group-title">Controlli</div>
+      <div class="settings-row">
+        <span>Modalità</span>
+        <div class="seg-group" id="seg-ctrl">
+          <button class="seg-btn ${ctrl === 'onethumb' ? 'active' : ''}" data-val="onethumb">Un pollice</button>
+          <button class="seg-btn ${ctrl === 'classic' ? 'active' : ''}" data-val="classic">Classico</button>
         </div>
       </div>
+      <div class="settings-row">
+        <span>Sensibilità</span>
+        <div class="seg-group" id="seg-sens">
+          <button class="seg-btn ${s.dragSensitivity === 'low' ? 'active' : ''}" data-val="low">Bassa</button>
+          <button class="seg-btn ${s.dragSensitivity === 'medium' ? 'active' : ''}" data-val="medium">Media</button>
+          <button class="seg-btn ${s.dragSensitivity === 'high' ? 'active' : ''}" data-val="high">Alta</button>
+        </div>
+      </div>
+      <div class="settings-row">
+        <span>Calcio spigolo</span>
+        <div class="seg-group" id="seg-corner">
+          <button class="seg-btn ${s.cornerKickMode === 'auto' ? 'active' : ''}" data-val="auto">Auto</button>
+          <button class="seg-btn ${s.cornerKickMode === 'second_finger' ? 'active' : ''}" data-val="second_finger">2° dito</button>
+          <button class="seg-btn ${s.cornerKickMode === 'off' ? 'active' : ''}" data-val="off">Spento</button>
+        </div>
+      </div>
+      <div class="settings-row">
+        <span>Mancini</span>
+        <button id="set-left" class="toggle-switch ${s.leftHanded ? 'on' : ''}" role="switch" aria-checked="${s.leftHanded}"></button>
+      </div>
+
+      <div class="settings-group-title">Audio e vibrazione</div>
+      <div class="settings-row">
+        <label for="set-music">Musica</label>
+        <input id="set-music" type="range" min="0" max="100" value="${Math.round(s.musicVolume * 100)}" />
+      </div>
+      <div class="settings-row">
+        <label for="set-sfx">Effetti</label>
+        <input id="set-sfx" type="range" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" />
+      </div>
+      <div class="settings-row">
+        <span>Vibrazione</span>
+        <button id="set-vib" class="toggle-switch ${s.vibration ? 'on' : ''}" role="switch" aria-checked="${s.vibration}"></button>
+      </div>
+
+      <div class="settings-group-title">Grafica</div>
+      <div class="settings-row">
+        <span>Qualità</span>
+        <div class="seg-group" id="seg-qual">
+          <button class="seg-btn ${s.graphicsQuality === 'low' ? 'active' : ''}" data-val="low">Bassa</button>
+          <button class="seg-btn ${s.graphicsQuality === 'medium' ? 'active' : ''}" data-val="medium">Media</button>
+          <button class="seg-btn ${s.graphicsQuality === 'high' ? 'active' : ''}" data-val="high">Alta</button>
+        </div>
+      </div>
+      <div class="settings-row">
+        <span>Riduzione effetti</span>
+        <button id="set-red" class="toggle-switch ${s.reducedMotion ? 'on' : ''}" role="switch" aria-checked="${s.reducedMotion}"></button>
+      </div>
+
+      <div class="settings-group-title">Altro</div>
+      <div class="settings-row">
+        <span>Tutorial</span>
+        <button id="set-tut" class="mini-btn">Rivedi</button>
+      </div>
+      <div class="settings-row">
+        <span>Statistiche</span>
+        <button id="set-stats" class="mini-btn">Apri</button>
+      </div>
+      <div class="settings-row">
+        <span>Tower Climb — Three.js</span>
+        <small style="color:var(--text-muted)">v1.0.0</small>
+      </div>
     `;
+
+    this.bodyEl.querySelectorAll('#seg-ctrl .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.game.setControlMode(btn.dataset.val);
+        this.renderSettings();
+      });
+    });
+    this.bodyEl.querySelectorAll('#seg-sens .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.game.setDragSensitivity(btn.dataset.val);
+        this.renderSettings();
+      });
+    });
+    this.bodyEl.querySelectorAll('#seg-corner .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.game.setCornerKickMode(btn.dataset.val);
+        this.renderSettings();
+      });
+    });
+    this.bodyEl.querySelectorAll('#seg-qual .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.game.setGraphicsQuality(btn.dataset.val);
+        this.renderSettings();
+      });
+    });
 
     this.bodyEl.querySelector('#set-music')?.addEventListener('input', (e) => {
       s.musicVolume = Number(e.target.value) / 100;
@@ -462,6 +605,7 @@ export class ModalManager {
     });
     this.bodyEl.querySelector('#set-red')?.addEventListener('click', () => {
       s.reducedMotion = !s.reducedMotion;
+      document.getElementById('game-shell')?.classList.toggle('reduced-motion', s.reducedMotion);
       saveManager.save();
       this.renderSettings();
     });
@@ -471,15 +615,12 @@ export class ModalManager {
       document.getElementById('touch-controls')?.classList.toggle('left-handed', s.leftHanded);
       this.renderSettings();
     });
-    this.bodyEl.querySelector('#set-qual')?.addEventListener('click', () => {
-      const order = ['low', 'medium', 'high'];
-      const next = order[(order.indexOf(s.graphicsQuality) + 1) % order.length];
-      this.game.setGraphicsQuality(next);
-      this.renderSettings();
-    });
     this.bodyEl.querySelector('#set-tut')?.addEventListener('click', () => {
       this.close();
       this.onReplayTutorial?.();
+    });
+    this.bodyEl.querySelector('#set-stats')?.addEventListener('click', () => {
+      this.renderProgress('stats');
     });
   }
 }

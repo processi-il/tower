@@ -60,13 +60,11 @@ export class TutorialOverlay {
     if (!textEl) return;
     if (this.step === 0) {
       textEl.textContent =
-        controlMode === 'onethumb'
-          ? 'Trascina il dito a sinistra o destra per muoverti!'
-          : 'Premi ◀ ▶ (o Frecce / A-D) per muoverti!';
+        controlMode === 'onethumb' ? 'Trascina per muoverti' : 'Premi ◀ ▶ per muoverti';
     } else if (this.step === 1) {
-      textEl.textContent = 'Premi SALTA (o Spazio) per salire sulle piattaforme!';
+      textEl.textContent = 'Tocca SALTA per salire';
     } else {
-      textEl.textContent = 'Vicino a uno spigolo, salta ancora per il calcio da spigolo!';
+      textEl.textContent = 'Salta sullo spigolo!';
     }
   }
 }

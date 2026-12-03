@@ -6,8 +6,9 @@ import { AmbientManager } from './ambient.js';
 import { HazardManager } from './hazards.js';
 import { createVoxelPlayer, animateVoxelPlayer } from './playerModel.js';
 import { applySkinToRig } from './skins.js';
-import { getPerimeterTransform, shortestSDiff, wrapS, FACE_WIDTH, PERIMETER } from './towerMath.js';
+import { getPerimeterTransform, shortestSDiff, wrapS, FACE_WIDTH, PERIMETER, TOWER_HALF } from './towerMath.js';
 import { sound } from './audio.js';
+import { icon } from '../ui/icons.js';
 import { ParticleManager } from './particles.js';
 import { CollectibleManager, POWERUP_INFO } from './collectibles.js';
 import {
@@ -34,6 +35,22 @@ const FAN_BOOST_VEL = 20.5;
 const PLAYER_RADIUS = 0.36;
 const PLAYER_HEIGHT = 0.92;
 const ONETHUMB_HAZARD_SCALE = 0.9;
+const FIXED_DT = 1 / 120;
+const POWERUP_KEYS = ['rocket', 'shield', 'magnet', 'slowmo'];
+
+const ANGLE_ZERO = -(3 / PERIMETER) * Math.PI * 2;
+const CAMERA_LATERAL_BIAS = 0.18;
+const CAMERA_LOOK_AHEAD = 0.22;
+const CAMERA_SPRING_K = 8.0;
+const CAMERA_Y_SPRING_K = 6.0;
+const CAMERA_MAX_ANG_VEL = Math.PI; // 180°/s
+
+function shortestAngle(a) {
+  let d = a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 
 function isTouchDevice() {
   return (
@@ -47,20 +64,30 @@ export class Game {
     this.canvas = canvas;
     this.ui = ui;
 
+    const initialQuality = saveManager.data.settings.graphicsQuality || 'medium';
+    this.graphicsQuality = initialQuality;
+
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: initialQuality === 'high',
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(
+      initialQuality === 'low'
+        ? 1
+        : initialQuality === 'medium'
+          ? Math.min(window.devicePixelRatio, 1.5)
+          : Math.min(window.devicePixelRatio, 2)
+    );
+    this.renderer.shadowMap.enabled = initialQuality !== 'low';
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = initialQuality === 'high';
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x1a2238, 0.014);
 
-    this.camera = new THREE.PerspectiveCamera(48, 9 / 16, 0.1, 120);
+    this.camera = new THREE.PerspectiveCamera(48, 9 / 16, 0.1, 65);
 
     this.setupLights();
 
@@ -69,7 +96,10 @@ export class Game {
     this.ambientManager = new AmbientManager(this.scene);
     this.hazardManager = new HazardManager(this.scene);
     this.particleManager = new ParticleManager(this.scene);
-    this.particleManager.setQuality(saveManager.data.settings.graphicsQuality);
+    this.particleManager.setQuality(initialQuality);
+    this.platformManager.setQuality(initialQuality);
+    this.towerBuilder.setQuality(initialQuality);
+    this.ambientManager.setQuality(initialQuality);
     this.collectibleManager = new CollectibleManager(this.scene);
     this.playerRig = createVoxelPlayer();
     applySkinToRig(this.playerRig, saveManager.data.collection.equippedSkin);
@@ -88,6 +118,15 @@ export class Game {
     this.scene.add(this.lavaMesh);
     this.lavaY = -100;
     this.gardenTimer = 0;
+
+    // Linea del record sulla torre (fascia luminosa + bandierina)
+    this.recordLineGroup = new THREE.Group();
+    const recBandGeo = new THREE.BoxGeometry(TOWER_HALF * 2 + 0.36, 0.12, TOWER_HALF * 2 + 0.36);
+    const recBandMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.75 });
+    const recBand = new THREE.Mesh(recBandGeo, recBandMat);
+    this.recordLineGroup.add(recBand);
+    this.recordLineGroup.visible = false;
+    this.scene.add(this.recordLineGroup);
     this.gardenTriggered = false;
 
     const ringGeo = new THREE.RingGeometry(0.44, 0.58, 20);
@@ -125,6 +164,23 @@ export class Game {
     this.forcedSeed = null;
     this.onRunFinished = null;
 
+    this.hudCache = {
+      meters: -1,
+      best: -1,
+      lives: '',
+      coins: -1,
+      combo: -1,
+      powerup: '',
+      wind: '',
+      hazard: '',
+      restPct: -1,
+    };
+    this.physicsAccumulator = 0;
+    this._frameCounter = 0;
+    this._lastMenuRender = 0;
+    this._loopActive = true;
+
+    this.precompileShaders();
     this.resetWorld();
     this.handleResize();
 
@@ -137,6 +193,16 @@ export class Game {
     this.debugMemTimer = 0;
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
+  }
+
+  precompileShaders() {
+    // Precompila i materiali principali (inclusi blink e ice_glass) per evitare scatti in partita
+    this.towerBuilder.ensureGeneratedUpTo(16, -16);
+    this.platformManager.spawnPlatform({ s: 3, y: 1, width: 2.2, type: 'blink', isMainPath: false });
+    this.platformManager.spawnPlatform({ s: 9, y: 1, width: 2.2, type: 'ice_glass', isMainPath: false });
+    this.platformManager.spawnPlatform({ s: 15, y: 1, width: 2.2, type: 'awning', isMainPath: false });
+    this.platformManager.spawnPlatform({ s: 21, y: 1, width: 2.2, type: 'fan', isMainPath: false });
+    this.renderer.compile(this.scene, this.camera);
   }
 
   setupLights() {
@@ -246,10 +312,12 @@ export class Game {
     if (this.playerMesh) this.playerMesh.visible = true;
     this.maxHeight = startY;
     this.cameraY = startY + 2.0;
-    this.cameraAngle = 0.34;
-    this.cameraFacingOffset = 0.34;
-    this.cameraTargetFacing = 1;
-    this.facingHoldTimer = 0;
+    this.cameraAngle = ANGLE_ZERO + (3 / PERIMETER) * Math.PI * 2 + CAMERA_LATERAL_BIAS;
+    this.cameraAngVel = 0;
+    this.cameraYVel = 0;
+    this.smoothVs = 0;
+    this.cameraAngVelDeg = 0;
+    this.playerVisualYaw = 0;
     this.currentBiomeId = null;
     this.visitedBiomes = new Set();
     this.bannerTimer = 0;
@@ -262,9 +330,21 @@ export class Game {
       this.gameMode
     );
     this.syncPlayerMesh();
-    this.updateCamera(1);
+    this.updateCamera(0.016, true);
     this.applyBiomeVisuals(startY);
+    this.updateRecordLine();
     this.updateHUD();
+  }
+
+  updateRecordLine() {
+    if (!this.recordLineGroup) return;
+    const bestM = this.getBestMeters();
+    if (bestM > 0) {
+      this.recordLineGroup.visible = true;
+      this.recordLineGroup.position.y = bestM + 0.06;
+    } else {
+      this.recordLineGroup.visible = false;
+    }
   }
 
   getActiveBestKey() {
@@ -384,15 +464,42 @@ export class Game {
     if (modeOverride) this.gameMode = modeOverride;
     this.forcedSeed = seedOverride;
     this.resetWorld();
+    if (this.ui.gameShell) {
+      this.ui.gameShell.scrollLeft = 0;
+      this.ui.gameShell.scrollTop = 0;
+    }
     markPlayedToday();
     this.state = 'playing';
     this.resumeCountdown = 0;
-    this.ui.overlay.classList.add('hidden');
+    if (this.ui.homeScreen) this.ui.homeScreen.classList.add('hidden');
+    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    if (this.ui.firstRunOverlay) this.ui.firstRunOverlay.classList.add('hidden');
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
     if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
+    if (this.ui.confettiLayer) this.ui.confettiLayer.classList.add('hidden');
     this.ui.hud.classList.remove('hidden');
     this.syncControlsVisibility();
+  }
+
+  goToHome() {
+    sound.setMusicState({ playing: false });
+    this.clearInputs();
+    this.state = 'menu';
+    this.resetWorld(0);
+    if (this.ui.hud) this.ui.hud.classList.add('hidden');
+    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
+    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
+    if (this.ui.touchControls) this.ui.touchControls.classList.add('hidden');
+    if (this.ui.zoneBanner) this.ui.zoneBanner.classList.add('hidden');
+    if (this.ui.windBadge) this.ui.windBadge.classList.add('hidden');
+    if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
+    if (this.ui.restBadge) this.ui.restBadge.classList.add('hidden');
+    if (this.ui.powerupBadge) this.ui.powerupBadge.classList.add('hidden');
+    if (this.ui.tutorialOverlay) this.ui.tutorialOverlay.classList.add('hidden');
+    if (this.ui.homeScreen) this.ui.homeScreen.classList.remove('hidden');
+    this.onReturnHome?.();
   }
 
   offerCheckpoint(title, desc) {
@@ -407,12 +514,15 @@ export class Game {
     if (this.ui.checkpointCountdown) {
       this.ui.checkpointCountdown.textContent = '3';
     }
+    if (this.ui.checkpointRingFill) {
+      this.ui.checkpointRingFill.style.strokeDashoffset = '0';
+    }
     if (this.ui.checkpointPayBtn) {
       const canAfford = getCoins() >= CHECKPOINT_COST;
       this.ui.checkpointPayBtn.disabled = !canAfford;
-      this.ui.checkpointPayBtn.textContent = canAfford
-        ? `CONTINUA — 🪙 ${CHECKPOINT_COST}`
-        : `SERVONO ${CHECKPOINT_COST} 🪙`;
+      if (this.ui.checkpointCostLabel) {
+        this.ui.checkpointCostLabel.textContent = canAfford ? `${CHECKPOINT_COST}` : `No ${CHECKPOINT_COST}`;
+      }
     }
     if (this.ui.checkpointAdBtn) {
       this.ui.checkpointAdBtn.classList.toggle('hidden', !ADS_ENABLED);
@@ -436,9 +546,12 @@ export class Game {
     this.player.grounded = false;
     this.player.invulnTimer = 2.0;
     this.cameraY = Math.max(this.cameraY, this.player.y + 1.2);
+    this.cameraAngVel = 0;
+    this.cameraYVel = 0;
+    this.smoothVs = 0;
     this.state = 'playing';
     this.syncPlayerMesh(0.016);
-    this.updateCamera(1);
+    this.updateCamera(0.016, true);
     this.updateHUD();
     sound.powerup();
   }
@@ -522,38 +635,82 @@ export class Game {
       });
     }
 
-    this.ui.overlayTitle.textContent = title;
-    this.ui.overlayDesc.textContent = desc;
+    if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = title;
     if (this.ui.finalScore) this.ui.finalScore.textContent = totalScore.toLocaleString('it-IT');
+    const isNewRecord = prevBestMeters > 0 && meters > prevBestMeters;
     if (this.ui.finalRecordGap) {
       const gap = prevBestMeters - meters;
-      this.ui.finalRecordGap.textContent =
-        meters > prevBestMeters
-          ? '🎉 NUOVO RECORD!'
+      this.ui.finalRecordGap.textContent = isNewRecord
+        ? 'Nuovo record! 🎉'
+        : prevBestMeters === 0 && meters > 0
+          ? `Primo record: ${meters} m`
           : gap > 0
-            ? `Ti mancano ${gap} m per battere il record`
+            ? `Ti mancano ${gap} m al record`
             : 'Pari al tuo record!';
     }
-    this.ui.finalHeight.textContent = `${meters} m`;
-    this.ui.finalBest.textContent = `${this.getBestMeters()} m`;
-    if (this.ui.finalCoins) this.ui.finalCoins.textContent = `+${bonusCoins} 🪙`;
+
+    // Conteggio altezza 0 -> meters in 0,6s (disattivato se reducedMotion)
+    if (this.ui.finalHeight) {
+      if (saveManager.data.settings.reducedMotion || meters === 0) {
+        this.ui.finalHeight.textContent = `${meters} m`;
+      } else {
+        const countStart = performance.now();
+        const countDur = 600;
+        const stepCount = (nowTs) => {
+          const t = Math.min(1, (nowTs - countStart) / countDur);
+          const eased = 1 - Math.pow(1 - t, 3);
+          this.ui.finalHeight.textContent = `${Math.round(meters * eased)} m`;
+          if (t < 1 && this.state === 'gameover') requestAnimationFrame(stepCount);
+          else this.ui.finalHeight.textContent = `${meters} m`;
+        };
+        requestAnimationFrame(stepCount);
+      }
+    }
+
+    // Coriandoli leggeri per nuovo record
+    if (isNewRecord && !saveManager.data.settings.reducedMotion && this.ui.confettiLayer) {
+      const colors = ['#facc15', '#f97316', '#38bdf8', '#22c55e', '#ec4899'];
+      let html = '';
+      for (let i = 0; i < 24; i++) {
+        const left = Math.round((i / 24) * 100 + (Math.random() * 4 - 2));
+        const delay = (Math.random() * 0.45).toFixed(2);
+        const col = colors[i % colors.length];
+        html += `<span class="confetti-piece" style="left:${left}%;background:${col};animation-delay:${delay}s"></span>`;
+      }
+      this.ui.confettiLayer.innerHTML = html;
+      this.ui.confettiLayer.classList.remove('hidden');
+    } else if (this.ui.confettiLayer) {
+      this.ui.confettiLayer.classList.add('hidden');
+    }
+
+    if (this.ui.finalBest) this.ui.finalBest.textContent = `${this.getBestMeters()} m`;
+    if (this.ui.finalCoinsRow) {
+      this.ui.finalCoinsRow.innerHTML = `${icon('coin')} <span>+${bonusCoins}</span>`;
+    }
+    if (this.ui.finalMissionsSummary) {
+      const mItems = (saveManager.data.missions?.items || []).slice(0, 2);
+      this.ui.finalMissionsSummary.innerHTML = mItems
+        .map((m) => {
+          const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
+          return `<div class="mini-mission-row"><span>${m.title}</span><span class="mini-mission-bar"><i style="width:${pct}%"></i></span><span>${m.progress}/${m.target}</span></div>`;
+        })
+        .join('');
+    }
     if (this.ui.finalCombo) this.ui.finalCombo.textContent = `×${Math.max(1, this.maxCombo)}`;
     if (this.ui.finalMode) {
       const modeLabel =
         this.gameMode === 'suddendeath'
-          ? 'Morte improvvisa'
+          ? '1 Vita ×2'
           : this.gameMode === 'zen'
             ? 'Zen'
             : this.gameMode === 'daily'
               ? 'Sfida del giorno'
-              : this.controlMode === 'onethumb'
-                ? 'Un pollice'
-                : 'Classico';
+              : 'Normale';
       this.ui.finalMode.textContent = modeLabel;
     }
-    this.ui.gameoverStats.classList.remove('hidden');
-    this.ui.startBtn.textContent = 'RIPROVA';
-    this.ui.overlay.classList.remove('hidden');
+    if (this.ui.gameoverDetailsBody) this.ui.gameoverDetailsBody.classList.add('hidden');
+    if (this.ui.hud) this.ui.hud.classList.add('hidden');
+    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.remove('hidden');
     this.ui.touchControls.classList.add('hidden');
     this.ui.zoneBanner.classList.add('hidden');
     this.ui.windBadge.classList.add('hidden');
@@ -564,6 +721,10 @@ export class Game {
 
   handleResize() {
     const shell = this.canvas.parentElement;
+    if (shell) {
+      shell.scrollLeft = 0;
+      shell.scrollTop = 0;
+    }
     const width = shell.clientWidth;
     const height = shell.clientHeight;
     if (!width || !height) return;
@@ -581,7 +742,17 @@ export class Game {
 
     document.addEventListener('visibilitychange', () => {
       this.clearInputs();
-      if (document.hidden && this.state === 'playing') this.pause();
+      if (document.hidden) {
+        if (this.state === 'playing') this.pause();
+        sound.suspend();
+      } else {
+        sound.resume();
+        if (!this._loopActive) {
+          this._loopActive = true;
+          this.lastTime = performance.now();
+          requestAnimationFrame(this.loop);
+        }
+      }
     });
 
     window.addEventListener('keydown', (e) => {
@@ -751,6 +922,7 @@ export class Game {
   vibrate(ms) {
     if (!saveManager.data.settings.vibration) return;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
       navigator.vibrate(ms);
     }
   }
@@ -788,10 +960,23 @@ export class Game {
   }
 
   setGraphicsQuality(q) {
+    this.graphicsQuality = q;
     saveManager.data.settings.graphicsQuality = q;
     saveManager.save();
     this.particleManager.setQuality(q);
+    this.platformManager.setQuality(q);
+    this.towerBuilder.setQuality(q);
+    this.ambientManager.setQuality(q);
     this.renderer.shadowMap.enabled = q !== 'low';
+    this.renderer.shadowMap.autoUpdate = q === 'high';
+    const mapSize = q === 'high' ? 1024 : 512;
+    if (this.dirLight && this.dirLight.shadow.mapSize.width !== mapSize) {
+      this.dirLight.shadow.mapSize.set(mapSize, mapSize);
+      if (this.dirLight.shadow.map) {
+        this.dirLight.shadow.map.dispose();
+        this.dirLight.shadow.map = null;
+      }
+    }
     this.renderer.setPixelRatio(
       q === 'low' ? 1 : q === 'medium' ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 2)
     );
@@ -848,32 +1033,42 @@ export class Game {
 
   updateHUD() {
     const meters = Math.floor(this.maxHeight);
-    this.ui.heightValue.textContent = `${meters} m`;
+    if (this.hudCache.meters !== meters) {
+      this.hudCache.meters = meters;
+      this.ui.heightValue.textContent = `${meters} m`;
+    }
     const bestM = this.getBestMeters();
-    this.ui.bestValue.textContent = `${Math.max(meters, bestM)} m`;
+    const displayBest = Math.max(meters, bestM);
+    if (this.ui.bestValue) {
+      const bestStr = `MIGLIORE ${displayBest}`;
+      if (this.hudCache.best !== bestStr) {
+        this.hudCache.best = bestStr;
+        this.ui.bestValue.textContent = bestStr;
+      }
+    }
     if (this.state === 'playing' && bestM > 0 && meters > bestM && !this.newRecordNotified) {
       this.newRecordNotified = true;
       sound.newRecord();
     }
     if (this.ui.livesValue) {
-      if (this.gameMode === 'zen') {
-        this.ui.livesValue.textContent = '∞';
-      } else {
-        const alive = Math.max(0, this.lives);
-        this.ui.livesValue.textContent =
-          '❤️'.repeat(alive) + '🖤'.repeat(Math.max(0, this.maxLives - alive));
+      const livesKey = this.gameMode === 'zen' ? 'zen' : `${this.lives}_${this.maxLives}`;
+      if (this.hudCache.lives !== livesKey) {
+        this.hudCache.lives = livesKey;
+        if (this.gameMode === 'zen') {
+          this.ui.livesValue.innerHTML = '<span class="hud-lives-zen">∞</span>';
+        } else {
+          const alive = Math.max(0, this.lives);
+          let html = '';
+          for (let i = 0; i < this.maxLives; i++) {
+            html += i < alive ? icon('heart') : icon('heartEmpty');
+          }
+          this.ui.livesValue.innerHTML = html;
+        }
       }
     }
-    if (this.ui.coinsHudValue) {
+    if (this.ui.coinsHudValue && this.hudCache.coins !== this.runCoins) {
+      this.hudCache.coins = this.runCoins;
       this.ui.coinsHudValue.textContent = String(this.runCoins);
-    }
-    if (this.ui.comboPill && this.ui.comboValue) {
-      if (this.combo >= 2) {
-        this.ui.comboPill.classList.remove('hidden');
-        this.ui.comboValue.textContent = `×${this.combo}`;
-      } else {
-        this.ui.comboPill.classList.add('hidden');
-      }
     }
   }
 
@@ -1025,7 +1220,13 @@ export class Game {
     p.grounded = false;
 
     if (p.vy <= 0) {
-      for (const plat of this.platformManager.platforms) {
+      const plats = this.platformManager.platforms;
+      const minY = p.y - 4.0;
+      const maxY = p.y + 4.0;
+      for (let i = 0; i < plats.length; i++) {
+        const plat = plats[i];
+        if (plat.y < minY) continue;
+        if (plat.y > maxY) break;
         if (plat.broken) continue;
         if (plat.type === 'blink' && !plat.solid) continue;
 
@@ -1076,13 +1277,18 @@ export class Game {
                 this.comboBonus += 15 * this.combo;
                 this.particleManager.spawnLandingDust(p.s, platTop, 'perfect');
                 sound.perfectNote(this.combo);
+                if (this.combo >= 2 && this.ui.comboCallout) {
+                  const isMilestone = this.combo === 5 || this.combo === 10 || this.combo === 20;
+                  this.ui.comboCallout.textContent = isMilestone ? `PERFETTO ×${this.combo}!` : `×${this.combo}!`;
+                  this.ui.comboCallout.classList.toggle('big', isMilestone);
+                  this.ui.comboCallout.classList.remove('hidden');
+                  void this.ui.comboCallout.offsetWidth;
+                  this.ui.comboCallout.style.animation = 'none';
+                  void this.ui.comboCallout.offsetWidth;
+                  this.ui.comboCallout.style.animation = '';
+                }
                 if (this.combo === 5 || this.combo === 10 || this.combo === 20) {
                   sound.comboMilestone();
-                  if (this.ui.comboPill) {
-                    this.ui.comboPill.classList.remove('pulse');
-                    void this.ui.comboPill.offsetWidth;
-                    this.ui.comboPill.classList.add('pulse');
-                  }
                 }
               } else {
                 const landingStyle = saveManager.data.collection.equippedLanding || 'dust';
@@ -1214,7 +1420,11 @@ export class Game {
   syncPlayerMesh(dt = 0.016) {
     const tr = getPerimeterTransform(this.player.s, 0.78);
     this.playerMesh.position.set(tr.x, this.player.y, tr.z);
-    this.playerMesh.rotation.y = tr.angle + (this.player.facing > 0 ? 0 : Math.PI);
+    const targetYaw = this.player.facing > 0 ? 0 : Math.PI;
+    if (this.playerVisualYaw === undefined) this.playerVisualYaw = targetYaw;
+    const yawDiff = shortestAngle(targetYaw - this.playerVisualYaw);
+    this.playerVisualYaw += yawDiff * Math.min(1, dt * 25);
+    this.playerMesh.rotation.y = tr.angle + this.playerVisualYaw;
     this.playerMesh.visible = this.player.invulnTimer > 0 ? Math.sin(this.elapsed * 28) > 0 : true;
 
     const showCornerSignal =
@@ -1239,35 +1449,43 @@ export class Game {
     });
   }
 
-  updateCamera(dt) {
-    const tr = getPerimeterTransform(this.player.s, 1.0);
-    // Isteresi 0,3 s sul cambio direzione per evitare oscillazioni della camera
-    if (this.player.facing !== this.cameraTargetFacing) {
-      this.facingHoldTimer += dt;
-      if (this.facingHoldTimer >= 0.3) {
-        this.cameraTargetFacing = this.player.facing;
-        this.facingHoldTimer = 0;
-      }
+  updateCamera(dt, snap = false) {
+    const baseAngle = (wrapS(this.player.s) / PERIMETER) * Math.PI * 2 + ANGLE_ZERO;
+    if (snap) {
+      this.smoothVs = this.player.vs;
+      const lookAhead = (this.smoothVs / MOVE_SPEED) * CAMERA_LOOK_AHEAD;
+      this.cameraAngle = baseAngle + CAMERA_LATERAL_BIAS + lookAhead;
+      this.cameraAngVel = 0;
+      this.cameraY = Math.max(this.cameraY ?? 0, this.player.y + 1.2);
+      this.cameraYVel = 0;
+      this.cameraAngVelDeg = 0;
     } else {
-      this.facingHoldTimer = 0;
+      const safeDt = Math.max(0.0001, dt);
+      this.smoothVs = THREE.MathUtils.lerp(this.smoothVs ?? 0, this.player.vs, Math.min(1, safeDt * 3));
+      const lookAhead = (this.smoothVs / MOVE_SPEED) * CAMERA_LOOK_AHEAD;
+      const targetAngle = baseAngle + CAMERA_LATERAL_BIAS + lookAhead;
+
+      const err = shortestAngle(targetAngle - this.cameraAngle);
+      this.cameraAngVel =
+        (this.cameraAngVel ?? 0) +
+        (CAMERA_SPRING_K * CAMERA_SPRING_K * err - 2 * CAMERA_SPRING_K * (this.cameraAngVel ?? 0)) * safeDt;
+      this.cameraAngVel = THREE.MathUtils.clamp(this.cameraAngVel, -CAMERA_MAX_ANG_VEL, CAMERA_MAX_ANG_VEL);
+      const prevAngle = this.cameraAngle;
+      this.cameraAngle += this.cameraAngVel * safeDt;
+      this.cameraAngVelDeg = Math.abs(shortestAngle(this.cameraAngle - prevAngle) / safeDt) * (180 / Math.PI);
+
+      const targetCamY = Math.max(this.cameraY, this.player.y + 1.2);
+      const errY = targetCamY - this.cameraY;
+      this.cameraYVel =
+        (this.cameraYVel ?? 0) +
+        (CAMERA_Y_SPRING_K * CAMERA_Y_SPRING_K * errY - 2 * CAMERA_Y_SPRING_K * (this.cameraYVel ?? 0)) * safeDt;
+      const nextCamY = this.cameraY + this.cameraYVel * safeDt;
+      if (nextCamY > this.cameraY) {
+        this.cameraY = nextCamY;
+      } else if (this.cameraYVel < 0) {
+        this.cameraYVel = 0;
+      }
     }
-    const targetFacingOffset = 0.34 * this.cameraTargetFacing;
-    this.cameraFacingOffset = THREE.MathUtils.lerp(
-      this.cameraFacingOffset ?? 0.34,
-      targetFacingOffset,
-      Math.min(1, dt * 2.5)
-    );
-    const targetAngle = tr.angle + this.cameraFacingOffset;
-
-    // Shortest angular interpolation
-    let angleDiff = targetAngle - this.cameraAngle;
-    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-
-    this.cameraAngle += angleDiff * Math.min(1, dt * 7.2);
-
-    const targetCamY = Math.max(this.cameraY, this.player.y + 1.2);
-    this.cameraY = THREE.MathUtils.lerp(this.cameraY, targetCamY, Math.min(1, dt * 5.0));
 
     const camRadius = 21.5;
     const cx = Math.sin(this.cameraAngle) * camRadius;
@@ -1317,7 +1535,11 @@ export class Game {
   }
 
   loop(now) {
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    if (document.hidden) {
+      this._loopActive = false;
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0.0001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsed += dt;
 
@@ -1329,23 +1551,51 @@ export class Game {
         return;
       }
 
-      // Aggiorna timer potenziamenti
-      for (const k of ['magnet', 'shield', 'rocket', 'slowmo']) {
+      // Aggiorna timer potenziamenti (zero allocazioni)
+      for (let i = 0; i < POWERUP_KEYS.length; i++) {
+        const k = POWERUP_KEYS[i];
         if (this.powerups[k] > 0) {
           this.powerups[k] = Math.max(0, this.powerups[k] - dt);
         }
       }
       if (this.ui.powerupBadge) {
-        const activeKey = ['rocket', 'shield', 'magnet', 'slowmo'].find((k) => this.powerups[k] > 0);
+        let activeKey = null;
+        for (let i = 0; i < POWERUP_KEYS.length; i++) {
+          if (this.powerups[POWERUP_KEYS[i]] > 0) {
+            activeKey = POWERUP_KEYS[i];
+            break;
+          }
+        }
         if (activeKey) {
-          this.ui.powerupBadge.textContent = `${POWERUP_INFO[activeKey].label} ${Math.ceil(this.powerups[activeKey])}s`;
-          this.ui.powerupBadge.classList.remove('hidden');
-        } else {
+          const maxDur = activeKey === 'magnet' ? getMagnetDuration() : activeKey === 'shield' ? getShieldDuration() : activeKey === 'rocket' ? 4.5 : 5.0;
+          const pct = Math.max(0, Math.min(1, this.powerups[activeKey] / maxDur));
+          if (this.hudCache.powerup !== activeKey) {
+            this.hudCache.powerup = activeKey;
+            this.ui.powerupBadge.classList.remove('hidden');
+            if (this.ui.powerupIcon) {
+              const glyph = activeKey === 'magnet' ? '🧲' : activeKey === 'shield' ? '🛡️' : activeKey === 'rocket' ? '🚀' : '⏱️';
+              this.ui.powerupIcon.textContent = glyph;
+            }
+          }
+          if (this.ui.powerupRingFill) {
+            this.ui.powerupRingFill.style.strokeDashoffset = String((94.25 * (1 - pct)).toFixed(1));
+          }
+        } else if (this.hudCache.powerup !== '') {
+          this.hudCache.powerup = '';
           this.ui.powerupBadge.classList.add('hidden');
         }
       }
 
-      this.updatePhysics(dt);
+      // Passo di fisica fisso 120 Hz con accumulatore
+      this.physicsAccumulator += dt;
+      let steps = 0;
+      while (this.physicsAccumulator >= FIXED_DT && steps < 6) {
+        this.updatePhysics(FIXED_DT);
+        this.physicsAccumulator -= FIXED_DT;
+        steps++;
+      }
+      if (steps >= 6) this.physicsAccumulator = 0;
+
       const worldDt = this.powerups.slowmo > 0 ? dt * 0.6 : dt;
       this.platformManager.update(worldDt, this.elapsed, this.cameraY - 24);
       const activeWindDir = this.hazardManager.windActive > 0 ? this.hazardManager.windDir : 0;
@@ -1409,13 +1659,17 @@ export class Game {
       }
       if (this.ui.speedLines) {
         const showLines =
+          this.graphicsQuality === 'high' &&
           !saveManager.data.settings.reducedMotion &&
           (this.player.y > 150 || (this.player.isBoosted && this.player.vy > 11));
-        this.ui.speedLines.style.opacity = showLines
+        const targetOp = showLines
           ? this.player.isBoosted
             ? '0.7'
             : String(Math.min(0.65, 0.25 + (this.player.y - 150) / 220))
           : '0';
+        if (this.ui.speedLines.style.opacity !== targetOp) {
+          this.ui.speedLines.style.opacity = targetOp;
+        }
       }
 
       if (hitHazard && this.player.invulnTimer <= 0) {
@@ -1450,37 +1704,65 @@ export class Game {
         this.checkOffScreenDeath();
       }
 
-      if (this.hazardManager.windWarn > 0) {
-        this.ui.windBadge.textContent =
-          this.hazardManager.windDir > 0 ? 'VENTO IN ARRIVO →' : '← VENTO IN ARRIVO';
-        this.ui.windBadge.classList.remove('hidden');
-      } else if (this.hazardManager.windActive > 0) {
-        this.ui.windBadge.textContent =
-          this.hazardManager.windDir > 0 ? '💨 VENTO →' : '← VENTO 💨';
-        this.ui.windBadge.classList.remove('hidden');
-      } else {
-        this.ui.windBadge.classList.add('hidden');
+      const windText =
+        this.hazardManager.windWarn > 0
+          ? this.hazardManager.windDir > 0
+            ? 'VENTO IN ARRIVO →'
+            : '← VENTO IN ARRIVO'
+          : this.hazardManager.windActive > 0
+            ? this.hazardManager.windDir > 0
+              ? '💨 VENTO →'
+              : '← VENTO 💨'
+            : '';
+      if (this.hudCache.wind !== windText) {
+        this.hudCache.wind = windText;
+        if (windText) {
+          this.ui.windBadge.textContent = windText;
+          this.ui.windBadge.classList.remove('hidden');
+        } else {
+          this.ui.windBadge.classList.add('hidden');
+        }
       }
 
       if (this.ui.hazardEdgeBadge) {
-        const activeWarn = this.hazardManager.hazards.find((h) => h.kind === 'falling' && h.warnTime > 0);
+        let activeWarn = null;
+        const hz = this.hazardManager.hazards;
+        for (let i = 0; i < hz.length; i++) {
+          if (hz[i].kind === 'falling' && hz[i].warnTime > 0) {
+            activeWarn = hz[i];
+            break;
+          }
+        }
+        let hazText = '';
         if (activeWarn) {
           const diff = shortestSDiff(this.player.s, activeWarn.s);
           const arrow = Math.abs(diff) < 0.6 ? '↓' : diff > 0 ? '→' : '←';
-          this.ui.hazardEdgeBadge.textContent = `⚠️ ${arrow} IN CADUTA ${arrow}`;
-          this.ui.hazardEdgeBadge.classList.remove('hidden');
-        } else {
-          this.ui.hazardEdgeBadge.classList.add('hidden');
+          hazText = `⚠️ ${arrow} IN CADUTA ${arrow}`;
+        }
+        if (this.hudCache.hazard !== hazText) {
+          this.hudCache.hazard = hazText;
+          if (hazText) {
+            this.ui.hazardEdgeBadge.textContent = hazText;
+            this.ui.hazardEdgeBadge.classList.remove('hidden');
+          } else {
+            this.ui.hazardEdgeBadge.classList.add('hidden');
+          }
         }
       }
 
       if (this.ui.restBadge && this.ui.restBarFill) {
-        if (this.controlMode === 'onethumb' && this.player.restTimer > 0) {
-          this.ui.restBadge.classList.remove('hidden');
-          const pct = Math.round((1 - this.player.restTimer) * 100);
-          this.ui.restBarFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-        } else {
-          this.ui.restBadge.classList.add('hidden');
+        const restPct =
+          this.controlMode === 'onethumb' && this.player.restTimer > 0
+            ? Math.max(0, Math.min(100, Math.round((1 - this.player.restTimer) * 100)))
+            : -1;
+        if (this.hudCache.restPct !== restPct) {
+          this.hudCache.restPct = restPct;
+          if (restPct >= 0) {
+            this.ui.restBadge.classList.remove('hidden');
+            this.ui.restBarFill.style.width = `${restPct}%`;
+          } else {
+            this.ui.restBadge.classList.add('hidden');
+          }
         }
       }
 
@@ -1535,6 +1817,10 @@ export class Game {
       if (this.ui.checkpointCountdown) {
         this.ui.checkpointCountdown.textContent = String(Math.max(1, Math.ceil(this.checkpointOfferTimer)));
       }
+      if (this.ui.checkpointRingFill) {
+        const pct = Math.max(0, Math.min(1, this.checkpointOfferTimer / 3.0));
+        this.ui.checkpointRingFill.style.strokeDashoffset = String((213.6 * (1 - pct)).toFixed(1));
+      }
       if (this.checkpointOfferTimer <= 0) {
         this.declineCheckpointContinue();
       }
@@ -1557,7 +1843,7 @@ export class Game {
         this.finishGameOver(this.pendingGameOver.title, this.pendingGameOver.desc);
       }
     } else if (this.state === 'menu') {
-      // Personaggio che salta in loop sul menu mentre la torre gira
+      // Personaggio sul balcone iniziale con salto ogni 4 s mentre la torre ruota
       this.ambientManager.update(dt, this.elapsed, this.cameraY, this.currentBiomeId);
       this.cameraAngle += dt * 0.35;
       const camRadius = 21.5;
@@ -1568,12 +1854,12 @@ export class Game {
       );
       this.camera.lookAt(0, this.cameraY + 1.0, 0);
 
-      const jumpCycle = (this.elapsed * 1.45) % 1;
-      const menuHopY = Math.sin(jumpCycle * Math.PI) * 1.25;
+      const cycle4s = this.elapsed % 4.0;
+      const menuHopY = cycle4s < 0.7 ? Math.sin((cycle4s / 0.7) * Math.PI) * 1.1 : 0;
       this.player.y = 0.15 + menuHopY;
-      this.player.vy = Math.cos(jumpCycle * Math.PI) * 5;
+      this.player.vy = cycle4s < 0.7 ? Math.cos((cycle4s / 0.7) * Math.PI) * 4 : 0;
       this.player.grounded = menuHopY < 0.05;
-      this.player.squash = menuHopY < 0.05 ? -0.15 : 0.1;
+      this.player.squash = menuHopY < 0.05 ? 0 : 0.12;
       this.syncPlayerMesh(dt);
     }
 
@@ -1581,7 +1867,21 @@ export class Game {
       this.onFrameTick(now, dt);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // Menu e pausa renderizzano a ~30 FPS; in Media le ombre si aggiornano ogni 2 frame
+    const isReducedState = this.state === 'menu' || this.state === 'paused' || this.state === 'gameover';
+    if (isReducedState) {
+      if (now - this._lastMenuRender >= 33) {
+        this._lastMenuRender = now;
+        if (this.graphicsQuality === 'medium') this.renderer.shadowMap.needsUpdate = true;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else {
+      if (this.graphicsQuality === 'medium') {
+        this._frameCounter = (this._frameCounter + 1) & 1;
+        this.renderer.shadowMap.needsUpdate = this._frameCounter === 0;
+      }
+      this.renderer.render(this.scene, this.camera);
+    }
     if (this.isDebugMem) {
       this.debugMemTimer += dt;
       if (this.debugMemTimer >= 5.0) {
