@@ -84,6 +84,25 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = initialQuality === 'high';
 
+    this.contextLost = false;
+    this.contextLostOverlay = document.getElementById('context-lost-overlay');
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      if (this.state === 'playing') {
+        this.pauseGame();
+      }
+      this.contextLostOverlay?.classList.remove('hidden');
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.renderer.compile(this.scene, this.camera);
+      this.applyBiomeVisuals(this.maxHeight, true);
+      this.updateCamera(0.016, true);
+      this.contextLostOverlay?.classList.add('hidden');
+    });
+
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x1a2238, 0.014);
 
@@ -1876,6 +1895,11 @@ export class Game {
 
     if (typeof this.onFrameTick === 'function') {
       this.onFrameTick(now, dt);
+    }
+
+    if (this.contextLost) {
+      requestAnimationFrame(this.loop);
+      return;
     }
 
     // Menu e pausa renderizzano a ~30 FPS; in Media le ombre si aggiornano ogni 2 frame

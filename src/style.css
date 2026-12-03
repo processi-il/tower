@@ -153,6 +153,12 @@ body {
   transition: width 240ms var(--ease-ui);
 }
 
+.context-lost-msg {
+  color: var(--text-muted);
+  font-size: 15px;
+  margin-top: 8px;
+}
+
 /* Linee di velocità (solo qualità Alta) */
 .speed-lines {
   position: absolute;

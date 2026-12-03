@@ -25,12 +25,22 @@ import { getLocalLeaderboard } from './leaderboard.js';
 import { icon } from './icons.js';
 
 const skinThumbCache = {};
+let sharedOffscreenRenderer = null;
+let sharedThumbCtx = null;
 
-function getSkinThumb(skinId) {
-  if (skinThumbCache[skinId]) return skinThumbCache[skinId];
-  try {
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setSize(96, 96, false);
+function getSharedOffscreenRenderer() {
+  if (!sharedOffscreenRenderer) {
+    sharedOffscreenRenderer = new THREE.WebGLRenderer({
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true,
+    });
+  }
+  return sharedOffscreenRenderer;
+}
+
+function getSharedThumbCtx() {
+  if (!sharedThumbCtx) {
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(36, 1, 0.1, 20);
     cam.position.set(0.3, 0.72, 2.2);
@@ -39,14 +49,24 @@ function getSkinThumb(skinId) {
     const dir = new THREE.DirectionalLight(0xffffff, 1.0);
     dir.position.set(2, 3, 2);
     scene.add(dir);
-
     const rig = createVoxelPlayer();
-    applySkinToRig(rig, skinId);
     rig.root.rotation.y = 0.35;
     scene.add(rig.root);
+    sharedThumbCtx = { scene, cam, rig };
+  }
+  return sharedThumbCtx;
+}
+
+function getSkinThumb(skinId) {
+  if (skinThumbCache[skinId]) return skinThumbCache[skinId];
+  try {
+    const renderer = getSharedOffscreenRenderer();
+    renderer.setPixelRatio(1);
+    renderer.setSize(96, 96, false);
+    const { scene, cam, rig } = getSharedThumbCtx();
+    applySkinToRig(rig, skinId);
     renderer.render(scene, cam);
     const url = renderer.domElement.toDataURL('image/png');
-    renderer.dispose();
     skinThumbCache[skinId] = url;
     return url;
   } catch {
@@ -138,42 +158,46 @@ export class ModalManager {
       cancelAnimationFrame(this.previewRaf);
       this.previewRaf = null;
     }
-    if (this.previewRenderer) {
-      this.previewRenderer.dispose();
-      this.previewRenderer = null;
-    }
-    this.previewScene = null;
-    this.previewCamera = null;
-    this.previewRig = null;
   }
 
   startPreview(canvas, skinId) {
     this.stopPreview();
     if (!canvas) return;
-    this.previewRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-    this.previewRenderer.setSize(120, 120, false);
-    this.previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const ctx2d = canvas.getContext('2d');
+    if (!ctx2d) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pxSize = Math.round(120 * dpr);
+    canvas.width = pxSize;
+    canvas.height = pxSize;
 
-    this.previewScene = new THREE.Scene();
-    this.previewCamera = new THREE.PerspectiveCamera(36, 1, 0.1, 20);
-    this.previewCamera.position.set(0, 0.72, 2.25);
-    this.previewCamera.lookAt(0, 0.48, 0);
+    const renderer = getSharedOffscreenRenderer();
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 1.1);
-    const dir = new THREE.DirectionalLight(0xffffff, 1.0);
-    dir.position.set(2, 3, 2);
-    this.previewScene.add(hemi, dir);
+    if (!this.previewScene) {
+      this.previewScene = new THREE.Scene();
+      this.previewCamera = new THREE.PerspectiveCamera(36, 1, 0.1, 20);
+      this.previewCamera.position.set(0, 0.72, 2.25);
+      this.previewCamera.lookAt(0, 0.48, 0);
 
-    this.previewRig = createVoxelPlayer();
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 1.1);
+      const dir = new THREE.DirectionalLight(0xffffff, 1.0);
+      dir.position.set(2, 3, 2);
+      this.previewScene.add(hemi, dir);
+
+      this.previewRig = createVoxelPlayer();
+      this.previewScene.add(this.previewRig.root);
+    }
+
     applySkinToRig(this.previewRig, skinId || saveManager.data.collection.equippedSkin);
-    this.previewScene.add(this.previewRig.root);
+    this.previewRig.root.rotation.y = 0;
 
     const tick = () => {
-      if (!this.previewRenderer || !this.previewScene) return;
-      if (this.previewRig) {
-        this.previewRig.root.rotation.y += 0.025;
-      }
-      this.previewRenderer.render(this.previewScene, this.previewCamera);
+      if (!this.previewScene || !this.previewRig) return;
+      this.previewRig.root.rotation.y += 0.025;
+      renderer.setPixelRatio(1);
+      renderer.setSize(pxSize, pxSize, false);
+      renderer.render(this.previewScene, this.previewCamera);
+      ctx2d.clearRect(0, 0, pxSize, pxSize);
+      ctx2d.drawImage(renderer.domElement, 0, 0, pxSize, pxSize);
       this.previewRaf = requestAnimationFrame(tick);
     };
     tick();
