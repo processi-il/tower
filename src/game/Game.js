@@ -20,13 +20,14 @@ import {
   getShieldDuration,
   getCoinBonusMultiplier,
 } from './economy.js';
-import { markPlayedToday, recordRunProgress, getTodayKey } from './missions.js';
+import { markPlayedToday, recordRunProgress, getTodayKey, dateToSeed } from './missions.js';
 import {
   CHEST_TYPES,
   ensureChestState,
   addUnlockMeters,
   awardChest,
   checkAndAwardHeightMilestones,
+  mulberry32,
 } from './chests.js';
 import { saveManager } from './save.js';
 
@@ -268,12 +269,15 @@ export class Game {
         ? customSeed >>> 0
         : this.forcedSeed !== null
           ? this.forcedSeed >>> 0
-          : (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
+          : this.gameMode === 'daily'
+            ? dateToSeed('daily_' + getTodayKey(0)) >>> 0
+            : (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
 
+    this.hazardRng = mulberry32((seed ^ 0x517cc1b7) >>> 0);
     this.towerBuilder.reset(startY);
     this.platformManager.reset(startY, seed);
     this.ambientManager.reset(startY);
-    this.hazardManager.reset();
+    this.hazardManager.reset(seed);
     this.collectibleManager.reset(startY, seed);
     this.lastBarricadeY = Math.max(45, startY + 10);
 
@@ -428,12 +432,15 @@ export class Game {
     const idx = BIOMES.findIndex((b) => b.id === this.currentBiomeId);
     const nextBiome = BIOMES[(idx + 1) % BIOMES.length];
     this.resetWorld(nextBiome.startHeight);
-    if (this.state !== 'playing') {
-      this.state = 'playing';
-      this.ui.overlay.classList.add('hidden');
-      if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
-      this.ui.hud.classList.remove('hidden');
-    }
+    this.state = 'playing';
+    this.resumeCountdown = 0;
+    if (this.ui.homeScreen) this.ui.homeScreen.classList.add('hidden');
+    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
+    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
+    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
+    if (this.ui.tutorialOverlay) this.ui.tutorialOverlay.classList.add('hidden');
+    if (this.ui.hud) this.ui.hud.classList.remove('hidden');
     this.visitedBiomes.add(nextBiome.id);
     sound.zoneUp();
     this.ui.zoneBannerTitle.textContent = nextBiome.bannerTitle;
@@ -681,10 +688,10 @@ export class Game {
         if (res) awardedChests.push(res);
       }
 
-      if (this.isDailyChallenge && meters >= 60) {
+      if (this.gameMode === 'daily' && meters >= 60) {
         const today = getTodayKey(0);
         const dc = saveManager.data.dailyChallenge;
-        if (dc.chestAwardedDate !== today) {
+        if (!dc.officialPlayed && dc.chestAwardedDate !== today) {
           dc.chestAwardedDate = today;
           saveManager.save();
           const res = awardChest('argento');
@@ -1350,7 +1357,7 @@ export class Game {
         const lateDiff = Math.max(0, Math.min(1, (this.lastBarricadeY - 220) / 280));
         const minStep = (13 - lateDiff * 4) / 0.9;
         const span = (8 - lateDiff * 2) / 0.9;
-        this.lastBarricadeY += minStep + Math.random() * span;
+        this.lastBarricadeY += minStep + this.hazardRng() * span;
         const bBiome = getBiomeForHeight(Math.floor(this.lastBarricadeY));
         this.trySpawnValidBarricade(this.lastBarricadeY, bBiome.id);
       }
@@ -1391,9 +1398,9 @@ export class Game {
 
   trySpawnValidBarricade(baseY, biomeId) {
     for (let attempt = 0; attempt < 6; attempt++) {
-      const bFace = Math.floor(Math.random() * 4);
+      const bFace = Math.floor(this.hazardRng() * 4);
       const candS = bFace * FACE_WIDTH + 3.0;
-      const candY = baseY + (attempt === 0 ? 0 : (Math.random() - 0.5) * 2.4);
+      const candY = baseY + (attempt === 0 ? 0 : (this.hazardRng() - 0.5) * 2.4);
       if (this.isBarricadePosValid(candS, candY, bFace)) {
         this.hazardManager.spawnBarricade(candS, candY, biomeId);
         return;

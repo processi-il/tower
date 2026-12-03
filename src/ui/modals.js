@@ -462,9 +462,9 @@ export class ModalManager {
       <div class="daily-card">
         <div>
           <strong>Sfida del Giorno</strong>
-          <small>Oggi: ${dc.bestMetersToday} m • Ieri: ${dc.bestMetersYesterday} m</small>
+          <small>${dc.officialPlayed ? 'Tentativo ufficiale usato • ' : ''}Oggi: ${dc.bestMetersToday} m • Ieri: ${dc.bestMetersYesterday} m</small>
         </div>
-        <button id="play-daily-btn" class="mini-btn primary">GIOCA</button>
+        <button id="play-daily-btn" class="mini-btn primary">${dc.officialPlayed ? 'Allenamento' : 'GIOCA'}</button>
       </div>
     `;
 

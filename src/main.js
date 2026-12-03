@@ -363,6 +363,13 @@ ui.homeTapZone?.addEventListener('click', () => startPlay(false));
 ui.retryBtn?.addEventListener('click', () => {
   if (performance.now() - game.gameOverTimestamp < 600) return;
   ui.retryBtn.blur();
+  if (lastRunSummary?.gameMode === 'daily' || game.gameMode === 'daily') {
+    const today = getTodayKey(0);
+    const seed = dateToSeed('daily_' + today);
+    game.start('daily', seed);
+    tutorial.maybeStart(false);
+    return;
+  }
   startPlay(false);
 });
 
@@ -487,10 +494,12 @@ game.onRunFinished = (summary) => {
 
   if (summary.gameMode === 'daily') {
     const dc = saveManager.data.dailyChallenge;
-    dc.officialPlayed = true;
-    if (summary.meters > dc.bestMetersToday) dc.bestMetersToday = summary.meters;
-    if (summary.score > dc.bestScoreToday) dc.bestScoreToday = summary.score;
-    saveManager.save();
+    if (!dc.officialPlayed) {
+      dc.officialPlayed = true;
+      if (summary.meters > dc.bestMetersToday) dc.bestMetersToday = summary.meters;
+      if (summary.score > dc.bestScoreToday) dc.bestScoreToday = summary.score;
+      saveManager.save();
+    }
   }
 
   // Progresso baule in sblocco a fine partita

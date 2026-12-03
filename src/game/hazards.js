@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
 import { sound } from './audio.js';
+import { mulberry32 } from './chests.js';
 
 export class HazardManager {
   constructor(scene) {
     this.scene = scene;
     this.hazards = [];
+    this.rng = mulberry32(12345);
     this.fallingTimer = 3.5;
     this.windTimer = 8.0;
     this.windWarn = 0; // remaining warning seconds
@@ -51,11 +53,12 @@ export class HazardManager {
     }
   }
 
-  reset() {
+  reset(seed = 12345) {
     for (const h of this.hazards) {
       this.disposeHazard(h);
     }
     this.hazards = [];
+    this.rng = mulberry32((seed ^ 0x85ebca6b) >>> 0);
     this.fallingTimer = 4.0;
     this.windTimer = 9.0;
     this.windWarn = 0;
@@ -87,7 +90,7 @@ export class HazardManager {
     beacon.position.y = 0.28;
     group.add(beacon);
 
-    const s = Math.random() * 24;
+    const s = this.rng() * 24;
     const tr = getPerimeterTransform(s, 0.9);
     group.position.set(tr.x, y, tr.z);
     group.rotation.y = tr.angle;
@@ -98,7 +101,7 @@ export class HazardManager {
       group,
       s,
       y,
-      speed: (Math.random() < 0.5 ? 1 : -1) * 3.4,
+      speed: (this.rng() < 0.5 ? 1 : -1) * 3.4,
       halfWidth: 1.05,
       halfHeight: 0.26,
     });
@@ -176,7 +179,7 @@ export class HazardManager {
   }
 
   spawnFallingHazard(playerS, cameraY, biomeId, playerY = 40) {
-    const s = wrapS(playerS + (Math.random() - 0.5) * 4.5);
+    const s = wrapS(playerS + (this.rng() - 0.5) * 4.5);
     const spawnY = cameraY + 12.0;
 
     // Warning ring at top of screen
@@ -275,7 +278,7 @@ export class HazardManager {
         const lateDiff = Math.max(0, Math.min(1, (player.y - 220) / 280));
         const minRate = 2.2 - lateDiff * 0.6;
         const rate = Math.max(minRate, 4.8 - player.y / 95);
-        this.fallingTimer = (rate + Math.random() * 1.5) / 0.9;
+        this.fallingTimer = (rate + this.rng() * 1.5) / 0.9;
         this.spawnFallingHazard(player.s, cameraY, biomeId, player.y);
       }
     }
@@ -300,8 +303,8 @@ export class HazardManager {
         this.windTimer -= dt;
         if (this.windTimer <= 0) {
           this.windWarn = 1.2;
-          this.windDir = Math.random() < 0.5 ? 1 : -1;
-          this.windTimer = 8.5 + Math.random() * 4.0;
+          this.windDir = this.rng() < 0.5 ? 1 : -1;
+          this.windTimer = 8.5 + this.rng() * 4.0;
           sound.windWarn();
         }
       }
