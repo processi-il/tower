@@ -9,6 +9,7 @@ import { applySkinToRig } from './skins.js';
 import { getPerimeterTransform, shortestSDiff, wrapS, FACE_WIDTH, PERIMETER, TOWER_HALF } from './towerMath.js';
 import { sound } from './audio.js';
 import { icon } from '../ui/icons.js';
+import { openDialogFocus, closeDialogFocus } from '../ui/a11yDialog.js';
 import { ParticleManager } from './particles.js';
 import { CollectibleManager, POWERUP_INFO } from './collectibles.js';
 import {
@@ -470,7 +471,10 @@ export class Game {
     this.clearInputs();
     sound.setMusicState({ playing: false });
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
-    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.remove('hidden');
+    if (this.ui.pauseOverlay) {
+      this.ui.pauseOverlay.classList.remove('hidden');
+      openDialogFocus(this.ui.pauseOverlay, this.ui.pauseOverlay.querySelector('#resume-btn'));
+    }
   }
 
   resume() {
@@ -478,7 +482,10 @@ export class Game {
     this.state = 'countdown';
     this.resumeCountdown = 3.0;
     this.lastTime = performance.now();
-    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    if (this.ui.pauseOverlay) {
+      this.ui.pauseOverlay.classList.add('hidden');
+      closeDialogFocus(this.ui.pauseOverlay);
+    }
     if (this.ui.countdownBadge) {
       this.ui.countdownBadge.textContent = '3';
       this.ui.countdownBadge.classList.remove('hidden');
@@ -534,9 +541,18 @@ export class Game {
     this.collectibleManager.setFlagsVisible(false);
     this.resetWorld(0);
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
-    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
-    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
-    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
+    if (this.ui.pauseOverlay) {
+      this.ui.pauseOverlay.classList.add('hidden');
+      closeDialogFocus(this.ui.pauseOverlay);
+    }
+    if (this.ui.gameoverOverlay) {
+      this.ui.gameoverOverlay.classList.add('hidden');
+      closeDialogFocus(this.ui.gameoverOverlay);
+    }
+    if (this.ui.checkpointOverlay) {
+      this.ui.checkpointOverlay.classList.add('hidden');
+      closeDialogFocus(this.ui.checkpointOverlay);
+    }
     if (this.ui.zoneBanner) this.ui.zoneBanner.classList.add('hidden');
     if (this.ui.windBadge) this.ui.windBadge.classList.add('hidden');
     if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
@@ -556,13 +572,14 @@ export class Game {
       this.ui.checkpointTitle.textContent = `CONTINUA DA ${Math.floor(this.lastCheckpoint.y)} m?`;
     }
     if (this.ui.checkpointCountdown) {
-      this.ui.checkpointCountdown.closest('.checkpoint-ring-wrap')?.classList.add('hidden');
+      this.ui.checkpointCountdown.classList.add('hidden');
     }
     if (this.ui.checkpointPayBtn) {
       const canAfford = getCoins() >= CHECKPOINT_COST;
       this.ui.checkpointPayBtn.disabled = !canAfford;
+      this.ui.checkpointPayBtn.previousElementSibling?.classList.add('hidden');
       if (this.ui.checkpointCostLabel) {
-        this.ui.checkpointCostLabel.textContent = canAfford ? `${CHECKPOINT_COST}` : `No ${CHECKPOINT_COST}`;
+        this.ui.checkpointCostLabel.textContent = `${CHECKPOINT_COST}`;
       }
     }
     if (this.ui.checkpointAdBtn) {
@@ -570,6 +587,7 @@ export class Game {
     }
     if (this.ui.checkpointOverlay) {
       this.ui.checkpointOverlay.classList.remove('hidden');
+      openDialogFocus(this.ui.checkpointOverlay, this.ui.checkpointPayBtn);
     }
   }
 
@@ -577,7 +595,10 @@ export class Game {
     if (this.state !== 'checkpoint_offer' || !this.lastCheckpoint) return;
     if (!spendCoins(CHECKPOINT_COST)) return;
     this.checkpointUsed = true;
-    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
+    if (this.ui.checkpointOverlay) {
+      this.ui.checkpointOverlay.classList.add('hidden');
+      closeDialogFocus(this.ui.checkpointOverlay);
+    }
     this.lives = Math.min(this.maxLives, 2);
     this.combo = 0;
     this.lastComboPlatId = null;
@@ -622,7 +643,10 @@ export class Game {
 
   declineCheckpointContinue() {
     if (this.state !== 'checkpoint_offer') return;
-    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
+    if (this.ui.checkpointOverlay) {
+      this.ui.checkpointOverlay.classList.add('hidden');
+      closeDialogFocus(this.ui.checkpointOverlay);
+    }
     const reason = this.pendingCheckpointReason || {};
     this.checkpointUsed = true;
     this.gameOver(reason.title, reason.desc);
@@ -774,7 +798,7 @@ export class Game {
     if (this.ui.finalRecordGap) {
       const gap = prevBestMeters - meters;
       this.ui.finalRecordGap.textContent = isNewRecord
-        ? 'Nuovo record! 🎉'
+        ? 'Nuovo record!'
         : prevBestMeters === 0 && meters > 0
           ? `Primo record: ${meters} m`
           : gap > 0
@@ -834,7 +858,10 @@ export class Game {
     }
     if (this.ui.gameoverDetailsBody) this.ui.gameoverDetailsBody.classList.add('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
-    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.remove('hidden');
+    if (this.ui.gameoverOverlay) {
+      this.ui.gameoverOverlay.classList.remove('hidden');
+      openDialogFocus(this.ui.gameoverOverlay, this.ui.gameoverOverlay.querySelector('#retry-btn'));
+    }
     this.ui.zoneBanner.classList.add('hidden');
     this.ui.windBadge.classList.add('hidden');
     if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
@@ -1135,8 +1162,10 @@ export class Game {
         this.hudCache.lives = livesKey;
         if (this.gameMode === 'zen') {
           this.ui.livesValue.innerHTML = '<span class="hud-lives-zen">∞</span>';
+          this.ui.livesValue.setAttribute('aria-label', 'Vite infinite');
         } else if (this.maxLives <= 1) {
           this.ui.livesValue.innerHTML = '';
+          this.ui.livesValue.setAttribute('aria-label', '1 vita');
         } else {
           const alive = Math.max(0, this.lives);
           let html = '';
@@ -1144,6 +1173,7 @@ export class Game {
             html += i < alive ? icon('heart') : icon('heartEmpty');
           }
           this.ui.livesValue.innerHTML = html;
+          this.ui.livesValue.setAttribute('aria-label', `Vite: ${alive} su ${this.maxLives}`);
         }
       }
     }
@@ -1678,9 +1708,11 @@ export class Game {
           if (this.hudCache.powerup !== activeKey) {
             this.hudCache.powerup = activeKey;
             this.ui.powerupBadge.classList.remove('hidden');
+            const names = { magnet: 'Magnete', shield: 'Scudo', rocket: 'Razzo', slowmo: 'Rallentatore' };
+            this.ui.powerupBadge.setAttribute('aria-label', `Potenziamento attivo: ${names[activeKey] || activeKey}`);
             if (this.ui.powerupIcon) {
-              const glyph = activeKey === 'magnet' ? '🧲' : activeKey === 'shield' ? '🛡️' : activeKey === 'rocket' ? '🚀' : '⏱️';
-              this.ui.powerupIcon.textContent = glyph;
+              const icoMap = { magnet: 'zap', shield: 'shield', rocket: 'play', slowmo: 'clock' };
+              this.ui.powerupIcon.innerHTML = icon(icoMap[activeKey] || 'zap');
             }
           }
           if (this.ui.powerupRingFill) {
@@ -1852,8 +1884,8 @@ export class Game {
             : '← VENTO IN ARRIVO'
           : this.hazardManager.windActive > 0
             ? this.hazardManager.windDir > 0
-              ? '💨 VENTO →'
-              : '← VENTO 💨'
+              ? 'VENTO →'
+              : '← VENTO'
             : '';
       if (this.hudCache.wind !== windText) {
         this.hudCache.wind = windText;
@@ -1878,7 +1910,7 @@ export class Game {
         if (activeWarn) {
           const diff = shortestSDiff(this.player.s, activeWarn.s);
           const arrow = Math.abs(diff) < 0.6 ? '↓' : diff > 0 ? '→' : '←';
-          hazText = `⚠️ ${arrow} IN CADUTA ${arrow}`;
+          hazText = `${arrow} IN CADUTA ${arrow}`;
         }
         if (this.hudCache.hazard !== hazText) {
           this.hudCache.hazard = hazText;

@@ -7,6 +7,7 @@ import { getCoins } from '../game/economy.js';
 import { saveManager, isReducedMotion, isReducedFlashes } from '../game/save.js';
 import { sound } from '../game/audio.js';
 import { icon } from './icons.js';
+import { openDialogFocus, closeDialogFocus } from './a11yDialog.js';
 
 export class ChestOpener {
   constructor(game, onFinished) {
@@ -52,6 +53,15 @@ export class ChestOpener {
       this.jumpToSummary();
     });
     this.overlay?.addEventListener('click', () => this.handleTap());
+    this.overlay?.addEventListener('keydown', (e) => {
+      if (!this.active) return;
+      if (e.code === 'Enter' || e.code === 'Space') {
+        if (e.target && e.target.tagName === 'BUTTON') return;
+        e.preventDefault();
+        this.handleTap();
+      }
+    });
+    if (this.cardEl) this.cardEl.setAttribute('aria-live', 'polite');
   }
 
   ensureScene() {
@@ -186,6 +196,7 @@ export class ChestOpener {
       }
     }
     this.overlay.classList.remove('hidden');
+    openDialogFocus(this.overlay, this.skipBtn);
     this.promptEl.classList.add('hidden');
     this.cardEl.classList.add('hidden');
     this.summaryEl.classList.add('hidden');
@@ -392,6 +403,7 @@ export class ChestOpener {
   close() {
     this.active = false;
     this.phase = 'idle';
+    closeDialogFocus(this.overlay);
     for (const el of this._hiddenScreens) {
       el.classList.remove('hidden');
       el.inert = false;

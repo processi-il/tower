@@ -32,6 +32,7 @@ import {
 import { createVoxelChest } from '../game/chestModel.js';
 import { getLocalLeaderboard } from './leaderboard.js';
 import { icon } from './icons.js';
+import { openDialogFocus, closeDialogFocus } from './a11yDialog.js';
 
 const skinThumbCache = {};
 const chestThumbCache = {};
@@ -168,6 +169,7 @@ export class ModalManager {
     this.activeModal = type;
     this.updateCoinsHeader();
     this.overlay.classList.remove('hidden');
+    openDialogFocus(this.overlay, this.titleEl);
     if (type === 'wardrobe') {
       this.selectedSkinId = saveManager.data.collection.equippedSkin;
       this.renderWardrobe(subTab || 'skins');
@@ -188,6 +190,7 @@ export class ModalManager {
     this.stopPreview();
     this.activeModal = null;
     this.overlay.classList.add('hidden');
+    closeDialogFocus(this.overlay);
     this.onSyncMenu?.();
   }
 
@@ -260,10 +263,10 @@ export class ModalManager {
     const heroBtnLabel = selEquipped
       ? `${icon('check')} Indossato`
       : selUnlocked
-        ? 'Indossa'
+        ? `Indossa ${selSkin.name}`
         : selChestOnly
           ? `${icon('lock')} Solo nei bauli`
-          : `Sblocca — ${selSkin.cost} ${icon('coin')}`;
+          : `Compra ${selSkin.name} per ${selSkin.cost} monete`;
     const heroBtnDisabled = selEquipped || (!selUnlocked && selChestOnly);
 
     const heroHtml =
@@ -283,11 +286,11 @@ export class ModalManager {
 
     this.bodyEl.innerHTML = `
       ${heroHtml}
-      <div class="modal-tabs">
-        <button class="tab-chip ${tab === 'skins' ? 'active' : ''}" data-tab="skins">Skin</button>
-        <button class="tab-chip ${tab === 'trails' ? 'active' : ''}" data-tab="trails">Scie</button>
-        <button class="tab-chip ${tab === 'landings' ? 'active' : ''}" data-tab="landings">Effetti</button>
-        <button class="tab-chip ${tab === 'upgrades' ? 'active' : ''}" data-tab="upgrades">Potenziamenti</button>
+      <div class="modal-tabs" role="tablist" aria-label="Categorie armadio">
+        <button class="tab-chip ${tab === 'skins' ? 'active' : ''}" data-tab="skins" role="tab" aria-selected="${tab === 'skins'}">Skin</button>
+        <button class="tab-chip ${tab === 'trails' ? 'active' : ''}" data-tab="trails" role="tab" aria-selected="${tab === 'trails'}">Scie</button>
+        <button class="tab-chip ${tab === 'landings' ? 'active' : ''}" data-tab="landings" role="tab" aria-selected="${tab === 'landings'}">Effetti</button>
+        <button class="tab-chip ${tab === 'upgrades' ? 'active' : ''}" data-tab="upgrades" role="tab" aria-selected="${tab === 'upgrades'}">Potenziamenti</button>
       </div>
       <div id="wardrobe-grid"></div>
     `;
@@ -353,8 +356,8 @@ export class ModalManager {
         return `
           <div class="item-row ${equipped ? 'equipped' : ''}">
             <div><strong>${t.name}</strong><small>${unlocked ? 'Disponibile' : `${t.cost} monete`}</small></div>
-            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${t.id}" ${equipped ? 'disabled' : ''}>
-              ${equipped ? `${icon('check')} Indossato` : unlocked ? 'Indossa' : `${icon('coin')} ${t.cost}`}
+            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${t.id}" ${equipped ? 'disabled' : ''} aria-label="${equipped ? `${t.name} indossata` : unlocked ? `Indossa ${t.name}` : `Compra ${t.name} per ${t.cost} monete`}">
+              ${equipped ? `${icon('check')} Indossato` : unlocked ? `Indossa` : `${icon('coin')} ${t.cost}`}
             </button>
           </div>
         `;
@@ -376,8 +379,8 @@ export class ModalManager {
         return `
           <div class="item-row ${equipped ? 'equipped' : ''}">
             <div><strong>${l.name}</strong><small>${unlocked ? 'Disponibile' : `${l.cost} monete`}</small></div>
-            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${l.id}" ${equipped ? 'disabled' : ''}>
-              ${equipped ? `${icon('check')} Indossato` : unlocked ? 'Indossa' : `${icon('coin')} ${l.cost}`}
+            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${l.id}" ${equipped ? 'disabled' : ''} aria-label="${equipped ? `${l.name} indossato` : unlocked ? `Indossa ${l.name}` : `Compra ${l.name} per ${l.cost} monete`}">
+              ${equipped ? `${icon('check')} Indossato` : unlocked ? `Indossa` : `${icon('coin')} ${l.cost}`}
             </button>
           </div>
         `;
@@ -402,7 +405,7 @@ export class ModalManager {
               <strong>${u.name} (${lvl}/${u.maxLevel})</strong>
               <small>${u.desc}</small>
             </div>
-            <button class="mini-btn ${cost !== null ? 'primary' : ''}" data-id="${u.id}" ${cost === null ? 'disabled' : ''}>
+            <button class="mini-btn ${cost !== null ? 'primary' : ''}" data-id="${u.id}" ${cost === null ? 'disabled' : ''} aria-label="${cost === null ? `${u.name} al massimo` : `Compra ${u.name} per ${cost} monete`}">
               ${cost === null ? 'MAX' : `${icon('coin')} ${cost}`}
             </button>
           </div>
@@ -454,7 +457,7 @@ export class ModalManager {
                   <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
                 </div>
                 <button class="mini-btn ${ready ? 'primary' : ''} claim-mission-btn" data-id="${m.id}" ${ready ? '' : 'disabled'}>
-                  ${m.claimed ? icon('check') : ready ? 'Ritira' : `${pct}%`}
+                  ${m.claimed ? 'Ritirata' : ready ? 'Ritira' : `${pct}%`}
                 </button>
               </div>
             `;
@@ -506,10 +509,10 @@ export class ModalManager {
     this.updateCoinsHeader();
 
     this.bodyEl.innerHTML = `
-      <div class="modal-tabs">
-        <button class="tab-chip ${tab === 'achievements' ? 'active' : ''}" data-tab="achievements">Traguardi</button>
-        <button class="tab-chip ${tab === 'stats' ? 'active' : ''}" data-tab="stats">Statistiche</button>
-        <button class="tab-chip ${tab === 'leaderboard' ? 'active' : ''}" data-tab="leaderboard">Classifica</button>
+      <div class="modal-tabs" role="tablist" aria-label="Categorie record">
+        <button class="tab-chip ${tab === 'achievements' ? 'active' : ''}" data-tab="achievements" role="tab" aria-selected="${tab === 'achievements'}">Traguardi</button>
+        <button class="tab-chip ${tab === 'stats' ? 'active' : ''}" data-tab="stats" role="tab" aria-selected="${tab === 'stats'}">Statistiche</button>
+        <button class="tab-chip ${tab === 'leaderboard' ? 'active' : ''}" data-tab="leaderboard" role="tab" aria-selected="${tab === 'leaderboard'}">Classifica</button>
       </div>
       <div id="progress-content" class="item-list"></div>
     `;

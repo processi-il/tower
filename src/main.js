@@ -127,6 +127,8 @@ injectIcons();
 function syncMuteUI() {
   if (ui.pauseMuteBtn) {
     ui.pauseMuteBtn.innerHTML = sound.muted ? icon('soundOff') : icon('soundOn');
+    ui.pauseMuteBtn.setAttribute('aria-pressed', String(!sound.muted));
+    ui.pauseMuteBtn.setAttribute('aria-label', sound.muted ? 'Attiva audio' : 'Disattiva audio');
   }
 }
 
@@ -148,6 +150,12 @@ document.body.classList.toggle('reduced-motion', Boolean(saveManager.data.settin
 document.body.classList.toggle('large-text', Boolean(saveManager.data.settings.largeText));
 document.body.classList.toggle('large-hud', saveManager.data.settings.hudSize === 'large');
 document.body.classList.toggle('colorblind-mode', Boolean(saveManager.data.settings.colorblindMode));
+
+const isTouchDevice = 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0;
+const tapPromptEl = document.getElementById('home-tap-prompt');
+if (tapPromptEl && !isTouchDevice) {
+  tapPromptEl.textContent = 'CLICCA PER GIOCARE';
+}
 
 const tutorial = new TutorialOverlay(ui.tutorialOverlay);
 
@@ -212,7 +220,7 @@ function renderHomeChests() {
   row.innerHTML = ch.slots
     .map((slot, idx) => {
       if (!slot) {
-        return `<div class="chest-slot empty" aria-label="Slot vuoto"><span>+</span></div>`;
+        return `<div class="chest-slot empty" role="img" aria-label="Slot vuoto"><span>+</span></div>`;
       }
       const cfg = CHEST_TYPES[slot.type] || CHEST_TYPES.legno;
       const rar = RARITY_META[cfg.rarity] || RARITY_META.comune;
@@ -359,14 +367,18 @@ function startPlay(forceTutorial = false) {
 }
 
 ui.startBtn?.addEventListener('click', () => {
-  ui.startBtn.blur();
   startPlay(false);
 });
 ui.homeTapZone?.addEventListener('click', () => startPlay(false));
+ui.homeTapZone?.addEventListener('keydown', (e) => {
+  if (e.code === 'Enter' || e.code === 'Space') {
+    e.preventDefault();
+    startPlay(false);
+  }
+});
 
 ui.retryBtn?.addEventListener('click', () => {
   if (performance.now() - game.gameOverTimestamp < 600) return;
-  ui.retryBtn.blur();
   if (lastRunSummary?.gameMode === 'daily' || game.gameMode === 'daily') {
     const today = getTodayKey(0);
     const seed = dateToSeed('daily_' + today);
@@ -384,8 +396,9 @@ ui.gameoverHomeBtn?.addEventListener('click', () => {
 ui.gameoverDetailsToggle?.addEventListener('click', () => {
   const body = ui.gameoverDetailsBody;
   if (!body) return;
-  const open = body.classList.toggle('hidden');
-  ui.gameoverDetailsToggle.textContent = open ? 'Dettagli ▾' : 'Dettagli ▴';
+  const hidden = body.classList.toggle('hidden');
+  ui.gameoverDetailsToggle.textContent = hidden ? 'Dettagli ▾' : 'Dettagli ▴';
+  ui.gameoverDetailsToggle.setAttribute('aria-expanded', String(!hidden));
 });
 
 ui.shareBtn?.addEventListener('click', async () => {
@@ -404,42 +417,33 @@ ui.shareBtn?.addEventListener('click', async () => {
 });
 
 ui.pauseBtn?.addEventListener('click', () => {
-  ui.pauseBtn.blur();
   game.pause();
 });
 ui.resumeBtn?.addEventListener('click', () => {
-  ui.resumeBtn.blur();
   game.resume();
 });
 ui.pauseRestartBtn?.addEventListener('click', () => {
-  ui.pauseRestartBtn.blur();
   game.finalizeAbandonedRun();
   startPlay(false);
 });
 ui.pauseHomeBtn?.addEventListener('click', () => {
-  ui.pauseHomeBtn.blur();
   game.goToHome();
 });
 ui.pauseMuteBtn?.addEventListener('click', () => {
-  ui.pauseMuteBtn.blur();
   toggleMute();
 });
 ui.pauseSettingsBtn?.addEventListener('click', () => {
-  ui.pauseSettingsBtn.blur();
   openModal('settings');
 });
 
 ui.debugZoneBtn?.addEventListener('click', () => {
-  ui.debugZoneBtn.blur();
   game.cycleDebugBiome();
 });
 
 ui.checkpointPayBtn?.addEventListener('click', () => {
-  ui.checkpointPayBtn.blur();
   game.acceptCheckpointContinue();
 });
 ui.checkpointSkipBtn?.addEventListener('click', () => {
-  ui.checkpointSkipBtn.blur();
   game.declineCheckpointContinue();
 });
 
@@ -575,16 +579,16 @@ game.onRunFinished = (summary) => {
     }
   } else if (unlockedAchievements && unlockedAchievements.length > 0) {
     const a = unlockedAchievements[0];
-    showToast(a.chestRes ? `🏆 ${a.title}: Baule d'Oro!` : `🏆 ${a.title} (+${a.reward})`);
+    showToast(a.chestRes ? `Traguardo ${a.title}: Baule d'Oro!` : `Traguardo ${a.title} (+${a.reward})`);
   } else if (completedMissions && completedMissions.length > 0) {
-    showToast(`🎯 Missione completata: ${completedMissions[0].title}`);
+    showToast(`Missione completata: ${completedMissions[0].title}`);
   } else if (pendingQualityNotice) {
     showToast(pendingQualityNotice);
     pendingQualityNotice = null;
   } else if (pendingQualityUpgrade) {
     pendingQualityUpgrade = false;
     upgradeProposedThisSession = true;
-    showToast('✨ Il dispositivo regge 60 FPS: puoi alzare la qualità nelle Impostazioni');
+    showToast('Il dispositivo regge 60 FPS: puoi alzare la qualità nelle Impostazioni');
   }
 
   downgradedThisRun = false;

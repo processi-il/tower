@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0f172a" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -16,7 +16,7 @@
       type="font/woff2"
       crossorigin
     />
-    <title>Tower Climb — Endless 3D Platformer</title>
+    <title>Tower Climb — Platform 3D infinito</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -82,8 +82,8 @@
         </div>
 
         <!-- Indicatori bordo schermo -->
-        <div id="wind-badge" class="edge-wind-badge hidden"></div>
-        <div id="hazard-edge-badge" class="edge-hazard-badge hidden"></div>
+        <div id="wind-badge" class="edge-wind-badge hidden" role="alert"></div>
+        <div id="hazard-edge-badge" class="edge-hazard-badge hidden" role="alert"></div>
 
         <!-- Combo fluttuante vicino al personaggio -->
         <div id="combo-callout" class="combo-callout hidden"></div>
@@ -98,9 +98,9 @@
             </div>
           </div>
 
-          <div id="home-tap-zone" class="home-tap-zone" role="button" tabindex="0" aria-label="Tocca per giocare">
+          <div id="home-tap-zone" class="home-tap-zone" role="button" tabindex="0" aria-label="Inizia partita">
             <div id="home-best-label" class="home-best-label">MIGLIORE 0 m</div>
-            <div class="home-tap-prompt">TOCCA PER GIOCARE</div>
+            <div id="home-tap-prompt" class="home-tap-prompt">TOCCA PER GIOCARE</div>
           </div>
 
           <!-- Popup ritorno (baule / premi pronti) -->
@@ -124,7 +124,7 @@
             </div>
 
             <!-- Fila dei 4 slot bauli -->
-            <div id="home-chests-row" class="home-chests-row" aria-label="Bauli"></div>
+            <div id="home-chests-row" class="home-chests-row" role="group" aria-label="Slot bauli"></div>
 
             <!-- Barra navigazione in basso (5 voci) -->
             <nav class="home-tabbar" aria-label="Menu principale">
@@ -154,7 +154,7 @@
         </div>
 
         <!-- Fine partita (senza scorrimento su 375x812) -->
-        <div id="gameover-overlay" class="overlay gameover-overlay hidden">
+        <div id="gameover-overlay" class="overlay gameover-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
           <div class="gameover-card">
             <h1 id="overlay-title" class="gameover-title">CADUTO!</h1>
             <p id="gameover-reason" class="gameover-reason">Caduto</p>
@@ -176,12 +176,12 @@
               </div>
             </div>
 
-            <button id="gameover-details-toggle" class="details-toggle-btn" type="button">
+            <button id="gameover-details-toggle" class="details-toggle-btn" type="button" aria-expanded="false" aria-controls="gameover-details-body">
               Dettagli ▾
             </button>
             <div id="gameover-details-body" class="gameover-details hidden">
               <div><span>Record</span><strong id="final-best">0 m</strong></div>
-              <div><span>Combo Max</span><strong id="final-combo">×1</strong></div>
+              <div><span>Combo massima</span><strong id="final-combo">×1</strong></div>
               <div><span>Modalità</span><strong id="final-mode">Normale</strong></div>
             </div>
 
@@ -206,10 +206,10 @@
         </div>
 
         <!-- Toast Notifica -->
-        <div id="toast-banner" class="toast-banner hidden"></div>
+        <div id="toast-banner" class="toast-banner hidden" aria-live="polite" role="status"></div>
 
         <!-- Bottom Sheet Modale (Armadio, Negozio, Missioni, Record, Impostazioni) -->
-        <div id="modal-overlay" class="sheet-backdrop hidden">
+        <div id="modal-overlay" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
           <div id="modal-sheet" class="bottom-sheet">
             <div id="modal-drag-handle" class="sheet-handle" aria-hidden="true"><span></span></div>
             <div class="sheet-head">
@@ -230,10 +230,10 @@
         </div>
 
         <!-- Conto alla rovescia 3-2-1 -->
-        <div id="countdown-badge" class="countdown-badge hidden">3</div>
+        <div id="countdown-badge" class="countdown-badge hidden" aria-live="polite">3</div>
 
-        <!-- Checkpoint Seconda Chance con anello circolare -->
-        <div id="checkpoint-overlay" class="overlay hidden">
+        <!-- Checkpoint Seconda Chance -->
+        <div id="checkpoint-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="checkpoint-title">
           <div class="checkpoint-card">
             <div class="checkpoint-tag">SECONDA CHANCE</div>
             <h2 id="checkpoint-title">CONTINUA DA 50 m?</h2>
@@ -243,8 +243,8 @@
                 <circle class="cp-ring-bg" cx="40" cy="40" r="34" />
                 <circle id="checkpoint-ring-fill" class="cp-ring-fill" cx="40" cy="40" r="34" />
               </svg>
-              <button id="checkpoint-pay-btn" class="cp-center-btn">
-                <span id="checkpoint-countdown">3</span>
+              <button id="checkpoint-pay-btn" class="cp-center-btn" aria-label="Continua per 100 monete">
+                <span id="checkpoint-countdown"></span>
                 <small id="checkpoint-cost-label">100</small>
               </button>
             </div>
@@ -253,9 +253,9 @@
         </div>
 
         <!-- Pausa (50% scuro, niente sfocatura pesante, 3 grandi pulsanti + 2 icone) -->
-        <div id="pause-overlay" class="pause-overlay hidden">
+        <div id="pause-overlay" class="pause-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
           <div class="pause-center">
-            <h2 class="pause-title">PAUSA</h2>
+            <h2 id="pause-title" class="pause-title">PAUSA</h2>
             <div class="pause-main-btns">
               <button id="pause-restart-btn" class="pause-circle-btn" aria-label="Ricomincia"></button>
               <button id="resume-btn" class="pause-circle-btn big primary" aria-label="Riprendi"></button>
@@ -269,7 +269,7 @@
         </div>
 
         <!-- Schermata Apertura Baule 3D (usa il renderer principale) -->
-        <div id="chest-open-overlay" class="chest-open-overlay hidden">
+        <div id="chest-open-overlay" class="chest-open-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="chest-open-counter">
           <div id="chest-open-flash" class="chest-open-flash"></div>
           <div class="chest-open-top">
             <span id="chest-open-counter" class="chest-open-counter"></span>

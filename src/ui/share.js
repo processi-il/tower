@@ -53,7 +53,7 @@ export async function shareRunResult({ meters, score, biomeName, skinName, isDai
   ctx.fillText('Riesci a battermi?', 300, 730);
 
   const shareUrl = seed ? `${window.location.origin}${window.location.pathname}?seed=${seed}` : window.location.href;
-  const text = `Ho scalato ${meters} m (${score.toLocaleString('it-IT')} pt) su Tower Climb! Riesci a battermi? 🗼`;
+  const text = `Ho scalato ${meters} m (${score.toLocaleString('it-IT')} pt) su Tower Climb! Riesci a battermi?`;
 
   try {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
