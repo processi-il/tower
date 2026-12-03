@@ -79,19 +79,53 @@ export class CollectibleManager {
       });
     }
 
-    this.poleGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.4, 8);
-    this.poleMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-    this.flagGeo = new THREE.BoxGeometry(0.6, 0.35, 0.05);
+    this.poleGeo = new THREE.CylinderGeometry(0.028, 0.032, 1.45, 8);
+    this.poleBaseGeo = new THREE.CylinderGeometry(0.14, 0.17, 0.08, 10);
+    this.poleTopGeo = new THREE.SphereGeometry(0.055, 8, 6);
+    this.poleMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+    this.poleBaseMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+
+    // Bandiera triangolare con strisce (CanvasTexture)
+    const flagShape = new THREE.Shape();
+    flagShape.moveTo(0, 0.22);
+    flagShape.lineTo(0.68, 0);
+    flagShape.lineTo(0, -0.22);
+    flagShape.closePath();
+    this.flagGeo = new THREE.ShapeGeometry(flagShape);
+
+    const makeStripedFlagTex = (c1, c2) => {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 32;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, 64, 11);
+      ctx.fillStyle = c2;
+      ctx.fillRect(0, 11, 64, 10);
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 21, 64, 11);
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      return tex;
+    };
+
     this.flagMatOff = new THREE.MeshLambertMaterial({
-      color: 0xf59e0b,
+      map: makeStripedFlagTex('#f59e0b', '#fef3c7'),
       emissive: 0xd97706,
-      emissiveIntensity: 0.4,
+      emissiveIntensity: 0.35,
+      side: THREE.DoubleSide,
     });
     this.flagMatOn = new THREE.MeshLambertMaterial({
-      color: 0x22c55e,
+      map: makeStripedFlagTex('#22c55e', '#dcfce7'),
       emissive: 0x16a34a,
-      emissiveIntensity: 0.7,
+      emissiveIntensity: 0.6,
+      side: THREE.DoubleSide,
     });
+
+    this.labelGeo = new THREE.PlaneGeometry(0.46, 0.22);
+    this.labelMatCache = new Map();
+    this.flagsVisible = true;
   }
 
   reset(startY = 0, seed = 12345) {
@@ -184,13 +218,53 @@ export class CollectibleManager {
     });
   }
 
+  getCheckpointLabelMat(meters) {
+    const label = `${meters} m`;
+    if (this.labelMatCache.has(label)) return this.labelMatCache.get(label);
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 32;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 64, 32);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1.5, 1.5, 61, 29);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 32, 17);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+    this.labelMatCache.set(label, mat);
+    return mat;
+  }
+
+  setFlagsVisible(visible) {
+    this.flagsVisible = visible;
+    for (let i = 0; i < this.flags.length; i++) {
+      this.flags[i].group.visible = visible;
+    }
+  }
+
   spawnCheckpointFlag(plat) {
     const group = new THREE.Group();
+    const base = new THREE.Mesh(this.poleBaseGeo, this.poleBaseMat);
+    base.position.y = 0.04;
     const pole = new THREE.Mesh(this.poleGeo, this.poleMat);
-    pole.position.y = 0.7;
+    pole.position.y = 0.74;
+    const topBall = new THREE.Mesh(this.poleTopGeo, this.poleMat);
+    topBall.position.y = 1.48;
     const flag = new THREE.Mesh(this.flagGeo, this.flagMatOff);
-    flag.position.set(0.32, 1.18, 0);
-    group.add(pole, flag);
+    flag.position.set(0.02, 1.24, 0);
+    const cpMeters = Math.max(50, Math.round(plat.y / 50) * 50);
+    const sign = new THREE.Mesh(this.labelGeo, this.getCheckpointLabelMat(cpMeters));
+    sign.position.set(0, 0.56, 0.05);
+    group.add(base, pole, topBall, flag, sign);
+    group.visible = this.flagsVisible;
 
     const tr = getPerimeterTransform(plat.s, 0.85);
     group.position.set(tr.x, plat.y + plat.topOffset, tr.z);
@@ -387,6 +461,9 @@ export class CollectibleManager {
         this.scene.remove(f.group);
         this.flags.splice(i, 1);
         continue;
+      }
+      if (f.flag) {
+        f.flag.rotation.y = Math.sin(time * 4.5 + f.s) * 0.22;
       }
       if (!f.activated && player.y >= f.y - 0.5 && Math.abs(shortestSDiff(player.s, f.s)) < 1.8) {
         f.activated = true;

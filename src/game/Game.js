@@ -279,6 +279,7 @@ export class Game {
     this.ambientManager.reset(startY);
     this.hazardManager.reset(seed);
     this.collectibleManager.reset(startY, seed);
+    this.collectibleManager.setFlagsVisible(this.state !== 'menu');
     this.lastBarricadeY = Math.max(45, startY + 10);
 
     this.player = {
@@ -435,6 +436,7 @@ export class Game {
     const nextBiome = BIOMES[(idx + 1) % BIOMES.length];
     this.resetWorld(nextBiome.startHeight);
     this.state = 'playing';
+    this.collectibleManager.setFlagsVisible(true);
     this.resumeCountdown = 0;
     if (this.ui.homeScreen) this.ui.homeScreen.classList.add('hidden');
     if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
@@ -511,6 +513,7 @@ export class Game {
     }
     markPlayedToday();
     this.state = 'playing';
+    this.collectibleManager.setFlagsVisible(true);
     this.resumeCountdown = 0;
     if (this.ui.homeScreen) this.ui.homeScreen.classList.add('hidden');
     if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
@@ -526,6 +529,7 @@ export class Game {
     sound.setMusicState({ playing: false });
     this.clearInputs();
     this.state = 'menu';
+    this.collectibleManager.setFlagsVisible(false);
     this.resetWorld(0);
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
@@ -610,6 +614,7 @@ export class Game {
     this.lavaY = this.player.y - 14;
     if (this.lavaMesh) this.lavaMesh.position.y = this.lavaY;
     this.state = 'playing';
+    this.collectibleManager.setFlagsVisible(true);
     this.syncPlayerMesh(0.016);
     this.updateCamera(0.016, true);
     this.updateHUD();
@@ -1921,6 +1926,7 @@ export class Game {
       this.resumeCountdown -= dt;
       if (this.resumeCountdown <= 0) {
         this.state = 'playing';
+    this.collectibleManager.setFlagsVisible(true);
         if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
       } else if (this.ui.countdownBadge) {
         this.ui.countdownBadge.textContent = String(Math.ceil(this.resumeCountdown));
