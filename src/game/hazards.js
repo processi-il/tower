@@ -67,16 +67,23 @@ export class HazardManager {
     this.nextGiantY = 100;
   }
 
-  spawnGiantObstacle(y) {
+  spawnGiantObstacle(y, platforms = []) {
+    let safeY = y;
+    for (let i = 0; i < platforms.length; i++) {
+      const pl = platforms[i];
+      if (!pl.broken && pl.isRest && Math.abs(safeY - pl.y) < 1.8) {
+        safeY = pl.y + 2.2;
+      }
+    }
     const group = new THREE.Group();
-    const beamMat = this.getMat('giant_beam', () =>
-      new THREE.MeshStandardMaterial({
-        color: 0xf59e0b,
-        emissive: 0xd97706,
-        emissiveIntensity: 0.45,
-        roughness: 0.35,
-      })
-    );
+    const beamMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+      transparent: true,
+      opacity: 0.35,
+    });
     const beam = new THREE.Mesh(this.getBoxGeo(2.2, 0.36, 0.48), beamMat);
     group.add(beam);
     const beaconMat = this.getMat('giant_beacon', () =>
@@ -92,15 +99,18 @@ export class HazardManager {
 
     const s = this.rng() * 24;
     const tr = getPerimeterTransform(s, 0.9);
-    group.position.set(tr.x, y, tr.z);
+    group.position.set(tr.x, safeY, tr.z);
     group.rotation.y = tr.angle;
     this.scene.add(group);
+    sound.hazardWarn();
 
     this.hazards.push({
       kind: 'giant',
       group,
+      barMat: beamMat,
+      warnTime: 1.5,
       s,
-      y,
+      y: safeY,
       speed: (this.rng() < 0.5 ? 1 : -1) * 3.4,
       halfWidth: 1.05,
       halfHeight: 0.26,
@@ -259,15 +269,19 @@ export class HazardManager {
     return this.windDir * (2.1 + lateDiff * 0.9) * 0.7;
   }
 
-  update(dt, time, player, cameraY, biomeId) {
+  update(dt, time, player, cameraY, biomeId, platforms = []) {
     if (biomeId === 'garden') {
       this.windActive = 0;
       this.windWarn = 0;
+      for (let i = this.hazards.length - 1; i >= 0; i--) {
+        this.disposeHazard(this.hazards[i]);
+        this.hazards.splice(i, 1);
+      }
       return false;
     }
 
     if (player.y + 18 >= this.nextGiantY) {
-      this.spawnGiantObstacle(this.nextGiantY);
+      this.spawnGiantObstacle(this.nextGiantY, platforms);
       this.nextGiantY += 100;
     }
 
@@ -349,7 +363,13 @@ export class HazardManager {
           if (h.y - player.y < 9 && h.y >= player.y - 0.5) {
             h.state = 'warning';
             h.warnTime = 0.8;
-            sound.hazardWarn();
+            const dsBar = shortestSDiff(player.s, h.s);
+            const sameOrNextFace =
+              Math.abs(dsBar) < 3.4 ||
+              (Math.sign(dsBar) === player.facing && Math.abs(dsBar) < 7.5);
+            if (sameOrNextFace) {
+              sound.hazardWarn();
+            }
           } else {
             continue;
           }
@@ -377,6 +397,18 @@ export class HazardManager {
         const tr = getPerimeterTransform(h.s, 0.9);
         h.group.position.set(tr.x, h.y, tr.z);
         h.group.rotation.y = tr.angle;
+        if (h.warnTime > 0) {
+          h.warnTime = Math.max(0, h.warnTime - dt);
+          const flash = Math.sin(time * 14) > 0;
+          h.barMat.opacity = flash ? 0.78 : 0.28;
+          h.barMat.emissiveIntensity = flash ? 1.4 : 0.25;
+          if (h.warnTime <= 0) {
+            h.barMat.transparent = false;
+            h.barMat.opacity = 1.0;
+            h.barMat.emissiveIntensity = 0.45;
+          }
+          continue;
+        }
         const ds = Math.abs(shortestSDiff(player.s, h.s));
         const dy = Math.abs(player.y + 0.45 - h.y);
         if (ds < h.halfWidth + 0.24 && dy < h.halfHeight + 0.34) {

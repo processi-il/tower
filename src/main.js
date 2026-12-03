@@ -632,7 +632,7 @@ game.onFrameTick = (now, dt) => {
     });
 
     // Ignora i primi 8 secondi di partita
-    if (game.elapsed < 8) {
+    if (game.runElapsed < 8) {
       fpsFrames = 0;
       fpsClock = now;
       lowFpsTimer = 0;

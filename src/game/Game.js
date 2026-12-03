@@ -330,6 +330,8 @@ export class Game {
     if (this.lavaMesh) this.lavaMesh.visible = false;
     this.gardenTimer = 0;
     this.gardenTriggered = false;
+    this.gardenTargetY = this.hazardRng() < 0.35 ? 85 + this.hazardRng() * 90 : -1;
+    this.runElapsed = 0;
 
     this.deathTimer = 0;
     this.pendingGameOver = null;
@@ -1200,11 +1202,21 @@ export class Game {
       p.vy < -8.0 &&
       this.isNearCorner(p.s)
     ) {
-      const hasPlatformBelow = this.platformManager.platforms.some((plat) => {
-        if (plat.broken || (plat.type === 'blink' && !plat.solid)) return false;
+      let hasPlatformBelow = false;
+      const plats = this.platformManager.platforms;
+      for (let i = 0; i < plats.length; i++) {
+        const plat = plats[i];
+        if (plat.broken || (plat.type === 'blink' && !plat.solid)) continue;
         const top = plat.y + plat.topOffset;
-        return top <= p.y && p.y - top < 2.8 && Math.abs(shortestSDiff(p.s, plat.s)) <= plat.halfWidth + PLAYER_RADIUS;
-      });
+        if (
+          top <= p.y &&
+          p.y - top < 2.8 &&
+          Math.abs(shortestSDiff(p.s, plat.s)) <= plat.halfWidth + PLAYER_RADIUS
+        ) {
+          hasPlatformBelow = true;
+          break;
+        }
+      }
       if (!hasPlatformBelow) {
         const nearestCornerS = (Math.round(p.s / FACE_WIDTH) % 4) * FACE_WIDTH;
         const dirToCorner = shortestSDiff(p.s, nearestCornerS);
@@ -1304,7 +1316,7 @@ export class Game {
               this.particleManager.spawnBounceRing(p.s, platTop, 0xfbbf24);
               sound.bounce();
             } else if (plat.type === 'fan') {
-              p.vy = FAN_BOOST_VEL;
+              p.vy = FAN_BOOST_VEL * Math.sqrt(currentBiome.gravityScale);
               p.grounded = false;
               p.cornerKickAvailable = true;
               p.isBoosted = true;
@@ -1657,8 +1669,9 @@ export class Game {
       }
       if (steps >= 6) this.physicsAccumulator = 0;
 
+      this.runElapsed += dt;
       const worldDt = this.powerups.slowmo > 0 ? dt * 0.6 : dt;
-      this.platformManager.update(worldDt, this.elapsed, this.cameraY - 24);
+      this.platformManager.update(worldDt, this.elapsed, this.cameraY - 24, this.player);
       const activeWindDir = this.hazardManager.windActive > 0 ? this.hazardManager.windDir : 0;
       this.ambientManager.update(
         dt,
@@ -1675,7 +1688,8 @@ export class Game {
               this.elapsed,
               this.player,
               this.cameraY,
-              this.currentBiomeId
+              this.currentBiomeId,
+              this.platformManager.platforms
             );
       this.syncPlayerMesh(dt);
       this.updateCamera(dt);
@@ -1841,8 +1855,8 @@ export class Game {
         }
       }
 
-      // Bioma bonus Giardino Segreto (raro sopra i 70m, 20s di pioggia di monete)
-      if (!this.gardenTriggered && this.player.y >= 75 && this.player.y <= 185 && Math.random() < 0.0007) {
+      // Bioma bonus Giardino Segreto (controllo deterministico per quota)
+      if (!this.gardenTriggered && this.gardenTargetY > 0 && this.player.y >= this.gardenTargetY) {
         this.gardenTriggered = true;
         this.gardenTimer = 20.0;
         this.visitedBiomes.add('garden');
@@ -1859,12 +1873,16 @@ export class Game {
         }
       }
 
-      // Lava che sale nel bioma Vulcano (360m+)
+      // Lava visibile e minacciosa nel bioma Vulcano (sale fino a ~4.8 m sotto la camera)
       if (this.currentBiomeId === 'volcano' && this.gameMode !== 'zen') {
-        if (this.lavaY < this.player.y - 16) this.lavaY = this.player.y - 14;
-        this.lavaY += dt * 1.35;
+        if (this.lavaY < this.cameraY - 7.5) this.lavaY = this.cameraY - 7.5;
+        this.lavaY += dt * 1.4;
+        if (this.lavaY > this.cameraY - 4.8) this.lavaY = this.cameraY - 4.8;
         this.lavaMesh.visible = true;
         this.lavaMesh.position.y = this.lavaY;
+        if (this.lavaMesh.material) {
+          this.lavaMesh.material.opacity = 0.78 + Math.sin(this.elapsed * 6) * 0.12;
+        }
         if (this.player.y <= this.lavaY + 0.3) {
           this.gameOver('LAVA!', 'La lava ti ha raggiunto nel cuore del vulcano!');
         }

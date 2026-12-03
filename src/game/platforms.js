@@ -34,6 +34,7 @@ export class PlatformManager {
     this.platforms = [];
     this.highestY = 0;
     this.lastS = 3.0;
+    this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
     this.nextId = 1;
@@ -177,6 +178,7 @@ export class PlatformManager {
     this.platforms = [];
     this.highestY = startY;
     this.lastS = 3.0;
+    this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
     this.nextId = 1;
@@ -283,6 +285,13 @@ export class PlatformManager {
           cornerIndex = nearestCorner;
           nextS = cornerS;
         }
+      }
+
+      // Verifica che la distanza dalla piattaforma precedente resti sempre raggiungibile
+      const dFromPrev = shortestSDiff(this.lastS, nextS);
+      if (Math.abs(dFromPrev) > 5.8) {
+        nextS = wrapS(this.lastS + Math.sign(dFromPrev) * 5.6);
+        isCorner = false;
       }
 
       this.spawnPlatform({
@@ -617,7 +626,8 @@ export class PlatformManager {
     }
   }
 
-  update(dt, time, cullBelowY) {
+  update(dt, time, cullBelowY, player = null) {
+    this.worldTime += dt;
     for (let i = this.platforms.length - 1; i >= 0; i--) {
       const p = this.platforms[i];
 
@@ -626,13 +636,13 @@ export class PlatformManager {
       }
 
       if (p.type === 'awning' && p.visualGroup) {
-        const pulse = Math.sin(time * 5.2 + (p.phase || 0));
+        const pulse = Math.sin(this.worldTime * 5.2 + (p.phase || 0));
         p.visualGroup.position.y = pulse * 0.05;
         p.visualGroup.scale.y = 1 + pulse * 0.12;
       }
 
       if (p.type === 'moving') {
-        p.s = wrapS(p.baseS + Math.sin(time * p.speed + p.phase) * p.range);
+        p.s = wrapS(p.baseS + Math.sin(this.worldTime * p.speed + p.phase) * p.range);
       }
 
       if (p.type === 'fan' && p.blade) {
@@ -640,6 +650,17 @@ export class PlatformManager {
       }
 
       if (p.type === 'blink' && p.mat) {
+        if (
+          player &&
+          !player.grounded &&
+          player.vy <= 0 &&
+          p.solid &&
+          p.y + p.topOffset <= player.y &&
+          player.y - (p.y + p.topOffset) <= 1.5 &&
+          Math.abs(shortestSDiff(player.s, p.s)) <= p.halfWidth + 0.36
+        ) {
+          p.graceTimer = Math.max(p.graceTimer || 0, 0.25);
+        }
         if (p.graceTimer > 0) {
           p.graceTimer = Math.max(0, p.graceTimer - dt);
         }
