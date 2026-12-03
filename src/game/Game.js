@@ -1964,6 +1964,13 @@ export class Game {
       return;
     }
 
+    if (this.customSceneOverride) {
+      this.customSceneOverride.onTick?.(dt);
+      this.renderer.render(this.customSceneOverride.scene, this.customSceneOverride.camera);
+      requestAnimationFrame(this.loop);
+      return;
+    }
+
     // Menu e pausa renderizzano a ~30 FPS; in Media le ombre si aggiornano ogni 2 frame
     const isReducedState = this.state === 'menu' || this.state === 'paused' || this.state === 'gameover';
     if (isReducedState) {

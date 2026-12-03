@@ -246,6 +246,43 @@ class SoundEngine {
     this.playTone({ freq: 260, endFreq: 85, duration: 0.35, type: 'sawtooth', gain: 0.12 });
   }
 
+  chestBounce() {
+    this.playTone({ freq: 150, endFreq: 65, duration: 0.1, type: 'triangle', gain: 0.12 });
+  }
+
+  chestCharge(step = 1) {
+    const base = 360 + step * 110;
+    this.playTone({ freq: base, endFreq: base * 1.25, duration: 0.13, type: 'triangle', gain: 0.12 });
+  }
+
+  chestBurst() {
+    this.playTone({ freq: 240, endFreq: 780, duration: 0.24, type: 'triangle', gain: 0.15 });
+    setTimeout(() => {
+      this.playTone({ freq: 523.25, endFreq: 1046.5, duration: 0.26, type: 'sine', gain: 0.14 });
+    }, 65);
+  }
+
+  chestReveal(rarity = 'comune') {
+    const map = {
+      comune: [523.25],
+      raro: [587.33, 783.99],
+      epico: [659.25, 880, 1174.66],
+      leggendario: [523.25, 659.25, 783.99, 1046.5, 1318.51],
+    };
+    const notes = map[rarity] || map.comune;
+    notes.forEach((f, idx) => {
+      setTimeout(() => {
+        this.playTone({
+          freq: f,
+          endFreq: f * 1.02,
+          duration: rarity === 'leggendario' ? 0.28 : 0.18,
+          type: 'triangle',
+          gain: 0.13,
+        });
+      }, idx * 70);
+    });
+  }
+
   // --- Musica procedurale adattiva (16 battute / step) ---
   setMusicState({ playing, biomeId, heightMeters }) {
     if (biomeId) this.musicBiome = biomeId;
