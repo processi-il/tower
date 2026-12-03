@@ -1,0 +1,393 @@
+import * as THREE from 'three';
+import { getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
+import { sound } from './audio.js';
+
+export class HazardManager {
+  constructor(scene) {
+    this.scene = scene;
+    this.hazards = [];
+    this.fallingTimer = 3.5;
+    this.windTimer = 8.0;
+    this.windWarn = 0; // remaining warning seconds
+    this.windActive = 0; // remaining seconds
+    this.windDir = 1; // +1 or -1
+
+    // Risorse condivise in cache
+    this.geoCache = {};
+    this.matCache = {};
+    this.warnRingGeo = new THREE.RingGeometry(0.28, 0.44, 16);
+    this.barGeo = new THREE.BoxGeometry(1.35, 0.16, 0.16);
+    this.capGeo = new THREE.BoxGeometry(0.12, 0.26, 0.26);
+    this.capMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+  }
+
+  getBoxGeo(w, h, d) {
+    const key = `${w}_${h}_${d}`;
+    if (!this.geoCache[key]) {
+      this.geoCache[key] = new THREE.BoxGeometry(w, h, d);
+    }
+    return this.geoCache[key];
+  }
+
+  getMat(key, factory) {
+    if (!this.matCache[key]) {
+      this.matCache[key] = factory();
+    }
+    return this.matCache[key];
+  }
+
+  disposeHazard(h) {
+    if (h.warnRing) {
+      this.scene.remove(h.warnRing);
+      h.warnRing.material.dispose();
+      h.warnRing = null;
+    }
+    if (h.group) {
+      this.scene.remove(h.group);
+    }
+    if (h.barMat) {
+      h.barMat.dispose();
+      h.barMat = null;
+    }
+  }
+
+  reset() {
+    for (const h of this.hazards) {
+      this.disposeHazard(h);
+    }
+    this.hazards = [];
+    this.fallingTimer = 4.0;
+    this.windTimer = 9.0;
+    this.windWarn = 0;
+    this.windActive = 0;
+    this.windDir = 1;
+    this.nextGiantY = 100;
+  }
+
+  spawnGiantObstacle(y) {
+    const group = new THREE.Group();
+    const beamMat = this.getMat('giant_beam', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+      })
+    );
+    const beam = new THREE.Mesh(this.getBoxGeo(2.2, 0.36, 0.48), beamMat);
+    group.add(beam);
+    const beaconMat = this.getMat('giant_beacon', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xef4444,
+        emissiveIntensity: 1.0,
+      })
+    );
+    const beacon = new THREE.Mesh(this.getBoxGeo(0.28, 0.28, 0.28), beaconMat);
+    beacon.position.y = 0.28;
+    group.add(beacon);
+
+    const s = Math.random() * 24;
+    const tr = getPerimeterTransform(s, 0.9);
+    group.position.set(tr.x, y, tr.z);
+    group.rotation.y = tr.angle;
+    this.scene.add(group);
+
+    this.hazards.push({
+      kind: 'giant',
+      group,
+      s,
+      y,
+      speed: (Math.random() < 0.5 ? 1 : -1) * 3.4,
+      halfWidth: 1.05,
+      halfHeight: 0.26,
+    });
+  }
+
+  buildFallingMesh(biomeId) {
+    const group = new THREE.Group();
+
+    if (biomeId === 'balconies') {
+      const potMat = this.getMat('pot', () => new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.75 }));
+      const rimMat = this.getMat('rim', () => new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.7 }));
+      const soilMat = this.getMat('soil', () => new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 }));
+      const leafMat = this.getMat('leaf', () => new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.6 }));
+      const flowerMat = this.getMat('flower', () => new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 }));
+
+      const pot = new THREE.Mesh(this.getBoxGeo(0.46, 0.38, 0.46), potMat);
+      pot.position.y = -0.08;
+      const rim = new THREE.Mesh(this.getBoxGeo(0.54, 0.1, 0.54), rimMat);
+      rim.position.y = 0.12;
+      const soil = new THREE.Mesh(this.getBoxGeo(0.44, 0.06, 0.44), soilMat);
+      soil.position.y = 0.17;
+
+      const bush1 = new THREE.Mesh(this.getBoxGeo(0.38, 0.28, 0.38), leafMat);
+      bush1.position.y = 0.32;
+      const bush2 = new THREE.Mesh(this.getBoxGeo(0.24, 0.2, 0.5), leafMat);
+      bush2.position.y = 0.34;
+      const flower = new THREE.Mesh(this.getBoxGeo(0.14, 0.14, 0.14), flowerMat);
+      flower.position.set(0.08, 0.48, 0.05);
+
+      group.add(pot, rim, soil, bush1, bush2, flower);
+    } else if (biomeId === 'awnings') {
+      const woodMat = this.getMat('wood', () => new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.85 }));
+      const crate = new THREE.Mesh(this.getBoxGeo(0.58, 0.36, 0.52), woodMat);
+      const appleMat = this.getMat('apple', () => new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 }));
+      const orangeMat = this.getMat('orange', () => new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 }));
+
+      const f1 = new THREE.Mesh(this.getBoxGeo(0.18, 0.18, 0.18), appleMat);
+      f1.position.set(-0.12, 0.24, 0.06);
+      const f2 = new THREE.Mesh(this.getBoxGeo(0.18, 0.18, 0.18), orangeMat);
+      f2.position.set(0.12, 0.24, -0.05);
+      const f3 = new THREE.Mesh(this.getBoxGeo(0.16, 0.16, 0.16), appleMat);
+      f3.position.set(0.02, 0.26, 0.1);
+
+      group.add(crate, f1, f2, f3);
+    } else if (biomeId === 'industrial') {
+      const yellowMat = this.getMat('yellow', () => new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 }));
+      const darkMat = this.getMat('dark', () => new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 }));
+      const barrel = new THREE.Mesh(this.getBoxGeo(0.5, 0.62, 0.5), yellowMat);
+      const band = new THREE.Mesh(this.getBoxGeo(0.53, 0.16, 0.53), darkMat);
+      group.add(barrel, band);
+    } else if (biomeId === 'neon') {
+      const caseMat = this.getMat('case', () => new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
+      const coreMat = this.getMat('core', () => new THREE.MeshStandardMaterial({
+        color: 0xf43f5e,
+        emissive: 0xe11d48,
+        emissiveIntensity: 0.9,
+      }));
+      const box = new THREE.Mesh(this.getBoxGeo(0.54, 0.54, 0.54), caseMat);
+      const core = new THREE.Mesh(this.getBoxGeo(0.6, 0.22, 0.22), coreMat);
+      group.add(box, core);
+    } else {
+      const crystalMat = this.getMat('crystal', () => new THREE.MeshStandardMaterial({
+        color: 0xe879f9,
+        emissive: 0xc026d3,
+        emissiveIntensity: 0.85,
+        roughness: 0.25,
+      }));
+      const c1 = new THREE.Mesh(this.getBoxGeo(0.45, 0.62, 0.45), crystalMat);
+      const c2 = new THREE.Mesh(this.getBoxGeo(0.6, 0.32, 0.32), crystalMat);
+      c2.rotation.z = 0.5;
+      group.add(c1, c2);
+    }
+
+    return group;
+  }
+
+  spawnFallingHazard(playerS, cameraY, biomeId, playerY = 40) {
+    const s = wrapS(playerS + (Math.random() - 0.5) * 4.5);
+    const spawnY = cameraY + 12.0;
+
+    // Warning ring at top of screen
+    const warnMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const warnRing = new THREE.Mesh(this.warnRingGeo, warnMat);
+    const warnTr = getPerimeterTransform(s, 0.85);
+    warnRing.position.set(warnTr.x, cameraY + 5.0, warnTr.z);
+    warnRing.rotation.y = warnTr.angle;
+    this.scene.add(warnRing);
+    sound.hazardWarn();
+
+    const group = this.buildFallingMesh(biomeId);
+    group.visible = false;
+    this.scene.add(group);
+
+    this.hazards.push({
+      kind: 'falling',
+      group,
+      warnRing,
+      s,
+      y: spawnY,
+      vy: playerY < 40 ? -7.0 : -9.5,
+      warnTime: 0.95,
+      radius: 0.36,
+    });
+  }
+
+  spawnBarricade(s, y, biomeId) {
+    const group = new THREE.Group();
+    const isElectric = biomeId === 'industrial' || biomeId === 'neon' || biomeId === 'stratosphere';
+    const baseEmissiveIntensity = isElectric ? 0.9 : 0.25;
+    const barMat = new THREE.MeshStandardMaterial({
+      color: isElectric ? 0xef4444 : 0xf97316,
+      emissive: isElectric ? 0xdc2626 : 0x7c2d12,
+      emissiveIntensity: 0.1,
+      roughness: 0.35,
+      transparent: true,
+      opacity: 0.32,
+    });
+
+    const bar = new THREE.Mesh(this.barGeo, barMat);
+    group.add(bar);
+
+    for (const cx of [-0.68, 0.68]) {
+      const cap = new THREE.Mesh(this.capGeo, this.capMat);
+      cap.position.x = cx;
+      group.add(cap);
+    }
+
+    const tr = getPerimeterTransform(s, 0.78);
+    group.position.set(tr.x, y, tr.z);
+    group.rotation.y = tr.angle;
+    this.scene.add(group);
+
+    this.hazards.push({
+      kind: 'barricade',
+      group,
+      barMat,
+      baseEmissiveIntensity,
+      state: 'dormant',
+      warnTime: 0.8,
+      s,
+      y,
+      halfWidth: 0.62,
+      halfHeight: 0.2,
+    });
+  }
+
+  getWindVelocity(biomeId, playerY = 0, controlMode = 'classic') {
+    if (this.windActive <= 0) return 0;
+    if (biomeId === 'balconies') return 0;
+    const lateDiff = Math.max(0, Math.min(1, (playerY - 220) / 280));
+    const modeScale = controlMode === 'onethumb' ? 0.7 : 1.0;
+    return this.windDir * (2.1 + lateDiff * 0.9) * modeScale;
+  }
+
+  update(dt, time, player, cameraY, biomeId, hazardScale = 1.0) {
+    if (biomeId === 'garden') {
+      this.windActive = 0;
+      this.windWarn = 0;
+      return false;
+    }
+
+    if (player.y + 18 >= this.nextGiantY) {
+      this.spawnGiantObstacle(this.nextGiantY);
+      this.nextGiantY += 100;
+    }
+
+    // 1. Falling hazard spawner (inizia lentamente ai 25m, accelera fino ai 500m)
+    if (player.y >= 25) {
+      this.fallingTimer -= dt;
+      if (this.fallingTimer <= 0) {
+        const lateDiff = Math.max(0, Math.min(1, (player.y - 220) / 280));
+        const minRate = 2.2 - lateDiff * 0.6;
+        const rate = Math.max(minRate, 4.8 - player.y / 95);
+        this.fallingTimer = (rate + Math.random() * 1.5) / hazardScale;
+        this.spawnFallingHazard(player.s, cameraY, biomeId, player.y);
+      }
+    }
+
+    // 2. Wind gusts (starts in Cantiere / 90m+)
+    if (
+      biomeId === 'industrial' ||
+      biomeId === 'neon' ||
+      biomeId === 'stratosphere' ||
+      biomeId === 'storm' ||
+      biomeId === 'volcano'
+    ) {
+      if (this.windActive > 0) {
+        this.windActive = Math.max(0, this.windActive - dt);
+      } else if (this.windWarn > 0) {
+        this.windWarn = Math.max(0, this.windWarn - dt);
+        if (this.windWarn <= 0) {
+          this.windActive = 3.4;
+          sound.windGust();
+        }
+      } else {
+        this.windTimer -= dt;
+        if (this.windTimer <= 0) {
+          this.windWarn = 1.2;
+          this.windDir = Math.random() < 0.5 ? 1 : -1;
+          this.windTimer = 8.5 + Math.random() * 4.0;
+          sound.windWarn();
+        }
+      }
+    } else {
+      this.windActive = 0;
+      this.windWarn = 0;
+    }
+
+    // 3. Update hazards & check player collision
+    let hitPlayer = false;
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+
+      if (h.kind === 'falling') {
+        if (h.warnTime > 0) {
+          h.warnTime -= dt;
+          const pulse = 1 + Math.sin(time * 22) * 0.18;
+          h.warnRing.scale.set(pulse, pulse, 1);
+          const tr = getPerimeterTransform(h.s, 0.85);
+          h.warnRing.position.set(tr.x, cameraY + 5.0, tr.z);
+          if (h.warnTime <= 0) {
+            this.scene.remove(h.warnRing);
+            h.warnRing.material.dispose();
+            h.warnRing = null;
+            h.group.visible = true;
+          }
+        } else {
+          h.y += h.vy * dt;
+          const tr = getPerimeterTransform(h.s, 0.78);
+          h.group.position.set(tr.x, h.y, tr.z);
+          h.group.rotation.y = tr.angle + time * 1.8;
+          h.group.rotation.x += dt * 1.5;
+
+          const ds = Math.abs(shortestSDiff(player.s, h.s));
+          const dy = Math.abs(player.y + 0.45 - h.y);
+          if (ds < h.radius + 0.28 && dy < h.radius + 0.38) {
+            hitPlayer = true;
+          }
+        }
+      } else if (h.kind === 'barricade') {
+        if (h.state === 'dormant') {
+          if (h.y - player.y < 9 && h.y >= player.y - 0.5) {
+            h.state = 'warning';
+            h.warnTime = 0.8;
+            sound.hazardWarn();
+          } else {
+            continue;
+          }
+        }
+        if (h.state === 'warning') {
+          h.warnTime = Math.max(0, h.warnTime - dt);
+          if (h.warnTime > 0) {
+            const flash = Math.sin(time * 28) > 0;
+            h.barMat.emissiveIntensity = flash ? 1.8 : 0.1;
+            h.barMat.opacity = flash ? 0.88 : 0.32;
+            continue;
+          }
+          h.state = 'active';
+          h.barMat.transparent = false;
+          h.barMat.opacity = 1.0;
+          h.barMat.emissiveIntensity = h.baseEmissiveIntensity;
+        }
+        const ds = Math.abs(shortestSDiff(player.s, h.s));
+        const dy = Math.abs(player.y + 0.45 - h.y);
+        if (ds < h.halfWidth + 0.25 && dy < h.halfHeight + 0.35) {
+          hitPlayer = true;
+        }
+      } else if (h.kind === 'giant') {
+        h.s = wrapS(h.s + h.speed * dt);
+        const tr = getPerimeterTransform(h.s, 0.9);
+        h.group.position.set(tr.x, h.y, tr.z);
+        h.group.rotation.y = tr.angle;
+        const ds = Math.abs(shortestSDiff(player.s, h.s));
+        const dy = Math.abs(player.y + 0.45 - h.y);
+        if (ds < h.halfWidth + 0.24 && dy < h.halfHeight + 0.34) {
+          hitPlayer = true;
+        }
+      }
+
+      if (h.y < cameraY - 14) {
+        this.disposeHazard(h);
+        this.hazards.splice(i, 1);
+      }
+    }
+
+    return hitPlayer;
+  }
+}

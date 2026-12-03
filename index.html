@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0f172a" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Tower Climb — Endless 3D Platformer</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="game-shell">
+        <canvas id="game-canvas"></canvas>
+        <div id="speed-lines" class="speed-lines"></div>
+
+        <!-- Top HUD -->
+        <header id="hud" class="hidden">
+          <div class="hud-left">
+            <div class="stat-pill">
+              <span class="stat-label">ALTEZZA</span>
+              <span id="height-value" class="stat-value">0 m</span>
+            </div>
+            <div class="stat-pill best">
+              <span class="stat-label">RECORD</span>
+              <span id="best-value" class="stat-value">0 m</span>
+            </div>
+            <div class="stat-pill lives">
+              <span class="stat-label">VITE</span>
+              <span id="lives-value" class="stat-value">❤️❤️❤️</span>
+            </div>
+            <div class="stat-pill coins">
+              <span class="stat-label">MONETE</span>
+              <span id="coins-hud-value" class="stat-value">0</span>
+            </div>
+            <div id="combo-pill" class="stat-pill combo hidden">
+              <span class="stat-label">COMBO</span>
+              <span id="combo-value" class="stat-value">×1</span>
+            </div>
+          </div>
+          <div class="hud-right">
+            <div id="zone-badge" class="zone-badge">Balconi</div>
+            <button id="debug-zone-btn" class="debug-btn" title="Cambia fase (Debug)">⏭ FASE</button>
+            <button id="tutorial-help-btn" class="icon-btn" aria-label="Aiuto">?</button>
+            <button id="mute-btn" class="icon-btn" aria-label="Audio">🔊</button>
+            <button id="pause-btn" class="icon-btn pause-btn" aria-label="Pausa">⏸</button>
+          </div>
+        </header>
+
+        <!-- HUD Alerts Column -->
+        <div class="hud-alerts">
+          <!-- Zone Transition Banner -->
+          <div id="zone-banner" class="zone-banner hidden">
+            <div class="zone-banner-sub">NUOVA ZONA</div>
+            <div id="zone-banner-title" class="zone-banner-title">Tende del Mercato</div>
+            <div id="zone-banner-hint" class="zone-banner-hint">Le tende ti fanno rimbalzare!</div>
+          </div>
+
+          <!-- Wind Warning Pill -->
+          <div id="wind-badge" class="wind-badge hidden">💨 VENTO →</div>
+
+          <!-- Falling Hazard Edge Indicator -->
+          <div id="hazard-edge-badge" class="hazard-edge-badge hidden">⚠️ IN CADUTA</div>
+
+          <!-- Rest Platform Energy Bar -->
+          <div id="rest-badge" class="rest-badge hidden">
+            <span>💨 RIPOSO</span>
+            <div class="rest-bar"><div id="rest-bar-fill" class="rest-bar-fill"></div></div>
+          </div>
+
+          <!-- Active Powerup Pill -->
+          <div id="powerup-badge" class="powerup-badge hidden">🧲 MAGNETE 8s</div>
+        </div>
+
+        <!-- Start / Game Over Overlay -->
+        <div id="overlay" class="overlay">
+          <div class="overlay-card">
+            <div class="overlay-top-row">
+              <div class="logo-tag">INFINITE TOWER</div>
+              <div id="menu-coins-pill" class="menu-coins-pill">🪙 0</div>
+            </div>
+            <div id="welcome-back-banner" class="welcome-banner hidden"></div>
+            <h1 id="overlay-title">TOWER CLIMB</h1>
+            <p id="overlay-desc">
+              Cammina attorno alla torre e sali più in alto che puoi.
+            </p>
+            <div class="gamemode-pills">
+              <button class="gm-pill selected" data-gm="standard">Classica</button>
+              <button class="gm-pill" data-gm="suddendeath">💀 1 Vita ×2</button>
+              <button class="gm-pill" data-gm="zen">🌿 Zen</button>
+            </div>
+            <div class="mode-selector">
+              <button id="mode-onethumb-btn" class="mode-btn">
+                <strong>👆 UN POLLICE</strong>
+                <span>Salto automatico, trascina il dito</span>
+              </button>
+              <button id="mode-classic-btn" class="mode-btn">
+                <strong>🎮 CLASSICO</strong>
+                <span>Pulsanti ◀ ▶ e SALTA</span>
+              </button>
+            </div>
+            <div id="gameover-stats" class="gameover-stats hidden">
+              <div class="gameover-score-wide">
+                <span>Punteggio Totale</span>
+                <strong id="final-score">0</strong>
+                <small id="final-record-gap" class="record-gap"></small>
+              </div>
+              <div>
+                <span>Altezza</span>
+                <strong id="final-height">0 m</strong>
+              </div>
+              <div>
+                <span>Record</span>
+                <strong id="final-best">0 m</strong>
+              </div>
+              <div>
+                <span>Monete</span>
+                <strong id="final-coins">+0 🪙</strong>
+              </div>
+              <div>
+                <span>Combo Max</span>
+                <strong id="final-combo">×1</strong>
+              </div>
+              <div class="gameover-mode">
+                <span>Modalità</span>
+                <strong id="final-mode">Un pollice</strong>
+              </div>
+            </div>
+            <div class="primary-actions-row">
+              <button id="start-btn" class="primary-btn">GIOCA</button>
+              <button id="share-btn" class="secondary-btn hidden">📤 CONDIVIDI</button>
+            </div>
+            <div class="menu-quick-nav">
+              <button id="nav-wardrobe-btn" class="nav-btn">👕<span>Armadio</span></button>
+              <button id="nav-missions-btn" class="nav-btn">
+                🎯<span>Missioni</span><i id="missions-dot" class="nav-dot hidden"></i>
+              </button>
+              <button id="nav-progress-btn" class="nav-btn">🏆<span>Record</span></button>
+              <button id="nav-settings-btn" class="nav-btn">⚙️<span>Opzioni</span></button>
+            </div>
+            <div id="controls-hint" class="controls-hint">
+              <span class="hand-anim">👆</span>
+              <span id="controls-hint-text">Trascina il dito a destra e sinistra per muoverti</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tutorial In-Game -->
+        <div id="tutorial-overlay" class="tutorial-overlay hidden">
+          <div class="tutorial-pill">
+            <span id="tutorial-text">Premi ◀ ▶ per muoverti!</span>
+            <button id="tutorial-skip-btn" class="tutorial-skip-btn">OK</button>
+          </div>
+        </div>
+
+        <!-- Toast Notifica Traguardi / Missioni -->
+        <div id="toast-banner" class="toast-banner hidden">🏆 Traguardo sbloccato!</div>
+
+        <!-- Generic Modal Overlay -->
+        <div id="modal-overlay" class="overlay hidden">
+          <div class="overlay-card modal-card">
+            <div class="modal-head">
+              <h2 id="modal-title">MENU</h2>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="modal-coins" class="menu-coins-pill">🪙 0</span>
+                <button id="modal-close-btn" class="icon-btn" aria-label="Chiudi">✕</button>
+              </div>
+            </div>
+            <div id="modal-body" class="modal-body"></div>
+          </div>
+        </div>
+
+        <!-- One-Thumb Drag Indicator -->
+        <div id="thumb-indicator" class="thumb-indicator hidden">
+          <div class="thumb-ring"></div>
+          <div id="thumb-arrow" class="thumb-arrow">•</div>
+        </div>
+
+        <!-- Mobile Touch Controls -->
+        <div id="touch-controls" class="touch-controls hidden">
+          <div class="touch-group-left">
+            <button id="btn-left" class="touch-btn" aria-label="Sinistra">◀</button>
+            <button id="btn-right" class="touch-btn" aria-label="Destra">▶</button>
+          </div>
+          <div class="touch-group-right">
+            <button id="btn-jump" class="touch-btn jump-btn" aria-label="Salta">SALTA</button>
+          </div>
+        </div>
+
+        <!-- Countdown 3-2-1 -->
+        <div id="countdown-badge" class="countdown-badge hidden">3</div>
+
+        <!-- Checkpoint Second Chance Overlay -->
+        <div id="checkpoint-overlay" class="overlay hidden">
+          <div class="overlay-card">
+            <div class="logo-tag">SECONDA CHANCE</div>
+            <h2 id="checkpoint-title">CONTINUA DA 50 m?</h2>
+            <p id="checkpoint-desc">Riprendi dall'ultimo checkpoint con 2 vite.</p>
+            <div id="checkpoint-countdown" class="checkpoint-countdown">3</div>
+            <div class="pause-actions">
+              <button id="checkpoint-pay-btn" class="primary-btn">CONTINUA — 🪙 100</button>
+              <button id="checkpoint-ad-btn" class="secondary-btn hidden">GUARDA VIDEO</button>
+              <button id="checkpoint-skip-btn" class="secondary-btn">TERMINA PARTITA</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div id="pause-overlay" class="overlay hidden">
+          <div class="overlay-card">
+            <div class="logo-tag">GIOCO IN PAUSA</div>
+            <h2>PAUSA</h2>
+            <p>Premi ESC, P o Riprendi per continuare la scalata.</p>
+            <div class="pause-actions">
+              <button id="resume-btn" class="primary-btn">RIPRENDI</button>
+              <button id="pause-restart-btn" class="secondary-btn">RICOMINCIA</button>
+              <button id="pause-mute-btn" class="secondary-btn">🔊 AUDIO: ON</button>
+              <button id="pause-mode-btn" class="secondary-btn">🎮 MODALITÀ: UN POLLICE</button>
+              <button id="pause-sens-btn" class="secondary-btn">👆 SENSIBILITÀ: MEDIA</button>
+              <button id="pause-corner-btn" class="secondary-btn">⚡ SPIGOLO: AUTO</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

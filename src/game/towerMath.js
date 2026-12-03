@@ -1,0 +1,79 @@
+import * as THREE from 'three';
+
+export const TOWER_HALF = 3.0;
+export const FACE_WIDTH = TOWER_HALF * 2.0; // 6.0
+export const PERIMETER = FACE_WIDTH * 4.0; // 24.0
+
+export function wrapS(s) {
+  return ((s % PERIMETER) + PERIMETER) % PERIMETER;
+}
+
+export function shortestSDiff(fromS, toS) {
+  return ((toS - fromS + PERIMETER * 1.5) % PERIMETER) - PERIMETER * 0.5;
+}
+
+const FACE_NORMALS = [
+  new THREE.Vector2(0, 1),   // Face 0: +Z
+  new THREE.Vector2(1, 0),   // Face 1: +X
+  new THREE.Vector2(0, -1),  // Face 2: -Z
+  new THREE.Vector2(-1, 0),  // Face 3: -X
+];
+
+/**
+ * Returns world X, Z, outward angle (radians around Y), and face index
+ * for a given perimeter coordinate `s` and radial distance `offset` from the wall.
+ * Smoothly blends the outward normal near corners so turning feels fluid.
+ */
+export function getPerimeterTransform(s, offset = 0.75) {
+  const ws = wrapS(s);
+  const face = Math.floor(ws / FACE_WIDTH);
+  const local = ws - face * FACE_WIDTH; // 0..6
+  const u = local - TOWER_HALF; // -3..+3
+
+  let wx = 0;
+  let wz = 0;
+  if (face === 0) {
+    wx = u;
+    wz = TOWER_HALF;
+  } else if (face === 1) {
+    wx = TOWER_HALF;
+    wz = -u;
+  } else if (face === 2) {
+    wx = -u;
+    wz = -TOWER_HALF;
+  } else {
+    wx = -TOWER_HALF;
+    wz = u;
+  }
+
+  // Smooth corner normal blending
+  const blend = 0.55;
+  const nCurr = FACE_NORMALS[face];
+  let nx = nCurr.x;
+  let nz = nCurr.y;
+
+  if (local < blend) {
+    const prevFace = (face + 3) % 4;
+    const nPrev = FACE_NORMALS[prevFace];
+    const t = 0.5 + (local / blend) * 0.5; // 0.5 at corner -> 1.0 inside face
+    nx = THREE.MathUtils.lerp(nPrev.x, nCurr.x, t);
+    nz = THREE.MathUtils.lerp(nPrev.y, nCurr.y, t);
+  } else if (local > FACE_WIDTH - blend) {
+    const nextFace = (face + 1) % 4;
+    const nNext = FACE_NORMALS[nextFace];
+    const distToCorner = FACE_WIDTH - local;
+    const t = 0.5 + (distToCorner / blend) * 0.5; // 0.5 at corner -> 1.0 inside face
+    nx = THREE.MathUtils.lerp(nNext.x, nCurr.x, t);
+    nz = THREE.MathUtils.lerp(nNext.y, nCurr.y, t);
+  }
+
+  const len = Math.hypot(nx, nz) || 1;
+  nx /= len;
+  nz /= len;
+
+  const x = wx + nx * offset;
+  const z = wz + nz * offset;
+  const angle = Math.atan2(nx, nz);
+
+  return { x, z, nx, nz, angle, face, u };
+}

@@ -1,0 +1,645 @@
+import * as THREE from 'three';
+import { FACE_WIDTH, PERIMETER, TOWER_HALF, getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
+import { createBrickTexture, createStripeTexture } from './pixelTextures.js';
+
+const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
+const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function pickWeightedType(weights, rng) {
+  const entries = Object.entries(weights);
+  const total = entries.reduce((sum, [, w]) => sum + w, 0);
+  let r = rng() * total;
+  for (const [type, w] of entries) {
+    r -= w;
+    if (r <= 0) return type;
+  }
+  return entries[0][0];
+}
+
+export class PlatformManager {
+  constructor(scene) {
+    this.scene = scene;
+    this.platforms = [];
+    this.highestY = 0;
+    this.lastS = 3.0;
+    this.lastMainType = 'balcony';
+    this.lastBlinkOffset = 0;
+    this.nextId = 1;
+    this.seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
+    this.rng = mulberry32(this.seed);
+    this.balconyTex = createBrickTexture('#f1e5d6', 'rgba(0,0,0,0.2)', 2, 1);
+    this.awningTexCache = {};
+    this.geoCache = {};
+    this.matCache = {};
+  }
+
+  getBoxGeo(w, h, d) {
+    const key = `${w.toFixed(3)}_${h.toFixed(3)}_${d.toFixed(3)}`;
+    if (!this.geoCache[key]) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      geo.userData.shared = true;
+      this.geoCache[key] = geo;
+    }
+    return this.geoCache[key];
+  }
+
+  getSharedMat(key, factory) {
+    if (!this.matCache[key]) {
+      const mat = factory();
+      mat.userData.shared = true;
+      this.matCache[key] = mat;
+    }
+    return this.matCache[key];
+  }
+
+  disposeGroup(group) {
+    group.traverse((obj) => {
+      if (obj.isMesh) {
+        if (obj.geometry && !obj.geometry.userData?.shared) {
+          obj.geometry.dispose();
+        }
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m && !m.userData?.shared) m.dispose();
+          }
+        }
+      }
+    });
+  }
+
+  getAwningTex(hexColor) {
+    if (!this.awningTexCache[hexColor]) {
+      this.awningTexCache[hexColor] = createStripeTexture(hexColor, '#ffffff');
+    }
+    return this.awningTexCache[hexColor];
+  }
+
+  reset(startY = 0, seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0) {
+    for (const p of this.platforms) {
+      this.scene.remove(p.group);
+      this.disposeGroup(p.group);
+    }
+    this.platforms = [];
+    this.highestY = startY;
+    this.lastS = 3.0;
+    this.lastMainType = 'balcony';
+    this.lastBlinkOffset = 0;
+    this.nextId = 1;
+    this.seed = seed >>> 0;
+    this.rng = mulberry32(this.seed);
+    this.nextRestY = startY + 25 + this.rng() * 10;
+
+    // Starting balcony on front face
+    this.spawnPlatform({
+      s: 3.0,
+      y: startY,
+      width: 5.0,
+      type: 'balcony',
+      isStarter: true,
+    });
+  }
+
+  hasAwningBelow(s, y) {
+    for (const p of this.platforms) {
+      if (p.type === 'awning' && y - p.y > 0 && y - p.y < 5.5) {
+        if (Math.abs(shortestSDiff(s, p.s)) < 1.2) {
+          return p;
+        }
+      }
+    }
+    return null;
+  }
+
+  ensureGeneratedUpTo(targetY, getBiomeFn) {
+    while (this.highestY < targetY) {
+      const nextHeightMeters = Math.max(0, Math.floor(this.highestY));
+      const biome = getBiomeFn(nextHeightMeters);
+
+      // Single-jump friendly vertical spacing (scales slightly in low gravity)
+      const difficulty = Math.min(1, this.highestY / 220);
+      const gravBoost = biome.gravityScale < 1 ? 1 / Math.sqrt(biome.gravityScale) : 1;
+      const minGap = (1.65 + difficulty * 0.25) * gravBoost;
+      const maxGap = (2.35 + difficulty * 0.25) * gravBoost;
+      let dy = minGap + this.rng() * (maxGap - minGap);
+      if (this.lastMainType === 'awning' || this.lastMainType === 'fan') {
+        dy = Math.min(dy, 2.9 * gravBoost);
+      }
+      const nextY = this.highestY + dy;
+
+      const dir = this.rng() < 0.72 ? 1 : -1;
+      const stepS = (2.1 + this.rng() * 2.4) * dir;
+      let nextS = wrapS(this.lastS + stepS);
+
+      // Evita di piazzare una piattaforma subito sopra una tenda nella stessa zona s (±1,6)
+      const blockingAwning = this.hasAwningBelow(nextS, nextY);
+      if (blockingAwning) {
+        nextS = wrapS(blockingAwning.s + (dir >= 0 ? 2.2 : -2.2));
+      }
+
+      let type = pickWeightedType(biome.weights, this.rng);
+      if (this.highestY < 15 && type === 'moving') {
+        type = 'balcony';
+      }
+      if (RISKY_TYPES.has(this.lastMainType) && RISKY_TYPES.has(type)) {
+        const wBalcony = biome.weights.balcony || 0;
+        const wAwning = biome.weights.awning || 0;
+        if (wAwning > 0 && this.rng() < wAwning / (wBalcony + wAwning)) {
+          type = 'awning';
+        } else {
+          type = 'balcony';
+        }
+      }
+
+      const lateDiff = Math.max(0, Math.min(1, (this.highestY - 220) / 280));
+      const earlyBonus = this.highestY < 40 ? 0.35 : 0;
+      const isRest = nextY >= this.nextRestY;
+      if (isRest) {
+        type = 'balcony';
+        this.nextRestY = nextY + 25 + this.rng() * 10;
+      }
+      const minWidth = 1.45 - lateDiff * 0.15;
+      const width = isRest
+        ? 4.5
+        : Math.max(
+            minWidth,
+            (type === 'balcony' ? 2.2 : 2.0) + earlyBonus - difficulty * 0.35 - lateDiff * 0.2
+          );
+      const halfWidth = width * 0.5;
+
+      // For static platforms, snap near-corner positions to an exact 90° L-corner!
+      let isCorner = false;
+      let cornerIndex = 0;
+      if (type !== 'moving') {
+        const nearestCorner = Math.round(nextS / FACE_WIDTH) % 4;
+        const cornerS = nearestCorner * FACE_WIDTH;
+        const distToCorner = Math.min(
+          Math.abs(nextS - cornerS),
+          PERIMETER - Math.abs(nextS - cornerS)
+        );
+        if (distToCorner < halfWidth + 0.35 && !this.hasAwningBelow(cornerS, nextY)) {
+          isCorner = true;
+          cornerIndex = nearestCorner;
+          nextS = cornerS;
+        }
+      }
+
+      this.spawnPlatform({
+        s: nextS,
+        y: nextY,
+        width,
+        type,
+        isCorner,
+        cornerIndex,
+        isMainPath: true,
+        isRest,
+      });
+
+      // Occasional alternate-route platform on the next visible face (+1)
+      if (this.rng() < 0.25) {
+        const altFace = (Math.floor(nextS / FACE_WIDTH) + 1) % 4;
+        const altS = altFace * FACE_WIDTH + 1.8 + this.rng() * 2.4;
+        const altY = nextY + (this.rng() - 0.5) * 0.45;
+        if (!this.hasAwningBelow(altS, altY)) {
+          this.spawnPlatform({
+            s: altS,
+            y: altY,
+            width: 1.85,
+            type: pickWeightedType(biome.weights, this.rng),
+            isCorner: false,
+            isMainPath: false,
+          });
+        }
+      }
+
+      this.highestY = nextY;
+      this.lastS = nextS;
+      this.lastMainType = type;
+    }
+  }
+
+  buildCornerGeometry(group, { armLen, depth, thickness, mat, type, extra }) {
+    // Built in Corner 1 (+X, +Z) local frame around tower origin, then rotated by cornerIndex.
+    // Arm along +Z face (from x = TOWER_HALF - armLen to TOWER_HALF + depth)
+    const span = armLen + depth;
+    const armZ = new THREE.Mesh(this.getBoxGeo(span, thickness, depth), mat);
+    armZ.position.set(TOWER_HALF + (depth - armLen) * 0.5, 0, TOWER_HALF + depth * 0.5);
+    armZ.castShadow = true;
+    armZ.receiveShadow = true;
+    group.add(armZ);
+
+    // Arm along +X face (z goes from TOWER_HALF - armLen to TOWER_HALF)
+    const armX = new THREE.Mesh(this.getBoxGeo(depth, thickness, armLen), mat);
+    armX.position.set(TOWER_HALF + depth * 0.5, 0, TOWER_HALF - armLen * 0.5);
+    armX.castShadow = true;
+    armX.receiveShadow = true;
+    group.add(armX);
+
+    if (type === 'balcony') {
+      const railMat = this.getSharedMat('rail', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 }));
+      const railZ = new THREE.Mesh(this.getBoxGeo(span, 0.08, 0.08), railMat);
+      railZ.position.set(TOWER_HALF + (depth - armLen) * 0.5, 0.38, TOWER_HALF + depth - 0.06);
+      group.add(railZ);
+
+      const railX = new THREE.Mesh(this.getBoxGeo(0.08, 0.08, span), railMat);
+      railX.position.set(TOWER_HALF + depth - 0.06, 0.38, TOWER_HALF + (depth - armLen) * 0.5);
+      group.add(railX);
+
+      // Corner post + end posts
+      const postGeo = this.getBoxGeo(0.08, 0.38, 0.08);
+      const postPositions = [
+        [TOWER_HALF + depth - 0.06, TOWER_HALF + depth - 0.06],
+        [TOWER_HALF - armLen + 0.06, TOWER_HALF + depth - 0.06],
+        [TOWER_HALF + depth - 0.06, TOWER_HALF - armLen + 0.06],
+      ];
+      for (const [px, pz] of postPositions) {
+        const post = new THREE.Mesh(postGeo, railMat);
+        post.position.set(px, 0.2, pz);
+        group.add(post);
+      }
+    } else if (type === 'awning' || type === 'fragile_awning') {
+      const stripeMat = this.getSharedMat('stripe', () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+      const stripe = new THREE.Mesh(this.getBoxGeo(depth + 0.02, thickness + 0.02, depth + 0.02), stripeMat);
+      stripe.position.set(TOWER_HALF + depth * 0.5, 0, TOWER_HALF + depth * 0.5);
+      group.add(stripe);
+    } else if (type === 'fan') {
+      const bladeMat = this.getSharedMat('blade', () => new THREE.MeshStandardMaterial({ color: 0xe0f2fe }));
+      const blade = new THREE.Mesh(
+        this.getBoxGeo(0.95, 0.06, 0.22),
+        bladeMat
+      );
+      blade.position.set(TOWER_HALF + depth * 0.5, 0.2, TOWER_HALF + depth * 0.5);
+      group.add(blade);
+      extra.blade = blade;
+    }
+  }
+
+  spawnPlatform({ s, y, width, type, isStarter = false, isCorner = false, cornerIndex = 0, isMainPath = true, isRest = false }) {
+    const group = new THREE.Group();
+    const depth = 1.35;
+    const thickness = 0.28;
+    const extra = {};
+
+    if (isCorner) {
+      let mat;
+      if (type === 'awning') {
+        const hex = AWNING_COLORS[Math.floor(this.rng() * AWNING_COLORS.length)];
+        mat = new THREE.MeshStandardMaterial({ map: this.getAwningTex(hex), roughness: 0.65 });
+        extra.phase = this.rng() * Math.PI * 2;
+      } else if (type === 'fragile_awning') {
+        mat = new THREE.MeshStandardMaterial({
+          map: this.getAwningTex('#9ca3af'),
+          color: 0xd6d3d1,
+          roughness: 0.95,
+        });
+        extra.fragileTimer = -1;
+        extra.broken = false;
+        extra.fallVel = 0;
+      } else if (type === 'fan') {
+        mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.25 });
+      } else if (type === 'blink') {
+        mat = new THREE.MeshStandardMaterial({
+          color: 0x22d3ee,
+          emissive: 0x0891b2,
+          emissiveIntensity: 0.7,
+          transparent: true,
+          opacity: 1,
+        });
+        extra.mat = mat;
+        extra.blinkClock = this.lastBlinkOffset;
+        this.lastBlinkOffset = (this.lastBlinkOffset + 1.55) % 3.1;
+        extra.graceTimer = 0;
+        extra.solid = true;
+      } else if (type === 'ice_glass') {
+        mat = new THREE.MeshStandardMaterial({
+          color: 0xbae6fd,
+          roughness: 0.08,
+          metalness: 0.15,
+          transparent: true,
+          opacity: 0.82,
+        });
+      } else {
+        mat = new THREE.MeshStandardMaterial({ map: this.balconyTex, roughness: 0.8 });
+      }
+
+      const inner = new THREE.Group();
+      this.buildCornerGeometry(inner, {
+        armLen: Math.max(1.05, width * 0.72),
+        depth,
+        thickness: type === 'awning' || type === 'fragile_awning' ? 0.22 : thickness,
+        mat,
+        type,
+        extra,
+      });
+
+      // Corner 1 is (+X, +Z) -> rotY = 0; Corner 2 -> +PI/2; Corner 3 -> +PI; Corner 0 -> -PI/2
+      const rotMap = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+      inner.rotation.y = rotMap[cornerIndex];
+      if (type === 'fragile_awning') {
+        inner.rotation.z = 0.06; // Visibly sagging/damaged corner
+      }
+      extra.visualGroup = inner;
+      group.add(inner);
+    } else {
+      if (type === 'balcony') {
+        const slabMat = this.getSharedMat(isStarter ? 'balcony_starter' : 'balcony', () =>
+          new THREE.MeshStandardMaterial({
+            map: this.balconyTex,
+            color: isStarter ? 0xe2e8f0 : 0xffffff,
+            roughness: 0.85,
+          })
+        );
+        const meshMain = new THREE.Mesh(this.getBoxGeo(width, thickness, depth), slabMat);
+        meshMain.castShadow = true;
+        meshMain.receiveShadow = true;
+        group.add(meshMain);
+
+        const railMat = this.getSharedMat('rail', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 }));
+        const rail = new THREE.Mesh(this.getBoxGeo(width, 0.08, 0.08), railMat);
+        rail.position.set(0, 0.38, depth * 0.44);
+        group.add(rail);
+
+        const postGeo = this.getBoxGeo(0.07, 0.38, 0.07);
+        for (const px of [-width * 0.42, 0, width * 0.42]) {
+          const post = new THREE.Mesh(postGeo, railMat);
+          post.position.set(px, 0.2, depth * 0.44);
+          group.add(post);
+        }
+      } else if (type === 'awning') {
+        const hex = AWNING_COLORS[Math.floor(this.rng() * AWNING_COLORS.length)];
+        const tentMat = this.getSharedMat(`awning_${hex}`, () =>
+          new THREE.MeshStandardMaterial({
+            map: this.getAwningTex(hex),
+            roughness: 0.55,
+          })
+        );
+        const visualGroup = new THREE.Group();
+        const meshMain = new THREE.Mesh(this.getBoxGeo(width, 0.24, depth * 1.08), tentMat);
+        meshMain.rotation.x = 0.14;
+        meshMain.castShadow = true;
+        meshMain.receiveShadow = true;
+        visualGroup.add(meshMain);
+
+        // Bright elastic trim bar along front edge
+        const trimMat = this.getSharedMat('awning_trim', () =>
+          new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.2 })
+        );
+        const trim = new THREE.Mesh(this.getBoxGeo(width + 0.06, 0.09, 0.12), trimMat);
+        trim.position.set(0, -0.06, depth * 0.54);
+        visualGroup.add(trim);
+
+        group.add(visualGroup);
+        extra.visualGroup = visualGroup;
+        extra.phase = this.rng() * Math.PI * 2;
+      } else if (type === 'fragile_awning') {
+        const wornMat = this.getSharedMat('fragile_awning', () =>
+          new THREE.MeshStandardMaterial({
+            map: this.getAwningTex('#57534e'),
+            color: 0x78716c,
+            roughness: 0.95,
+          })
+        );
+        const visualGroup = new THREE.Group();
+        const halfW = width * 0.44;
+        const halfGeo = this.getBoxGeo(halfW, 0.18, depth * 1.04);
+        const leftHalf = new THREE.Mesh(halfGeo, wornMat);
+        leftHalf.position.set(-halfW * 0.58, -0.02, 0);
+        leftHalf.rotation.set(0.24, 0, -0.09);
+        leftHalf.castShadow = true;
+
+        const rightHalf = new THREE.Mesh(halfGeo, wornMat);
+        rightHalf.position.set(halfW * 0.58, -0.04, 0);
+        rightHalf.rotation.set(0.26, 0, 0.11);
+        rightHalf.castShadow = true;
+
+        visualGroup.add(leftHalf, rightHalf);
+        group.add(visualGroup);
+        extra.visualGroup = visualGroup;
+        extra.fragileTimer = -1;
+        extra.broken = false;
+        extra.fallVel = 0;
+      } else if (type === 'moving') {
+        const liftMat = this.getSharedMat('moving', () =>
+          new THREE.MeshStandardMaterial({
+            color: 0xf59e0b,
+            roughness: 0.4,
+            metalness: 0.2,
+          })
+        );
+        const meshMain = new THREE.Mesh(this.getBoxGeo(width, 0.24, depth), liftMat);
+        meshMain.castShadow = true;
+        meshMain.receiveShadow = true;
+        group.add(meshMain);
+
+        extra.baseS = s;
+        extra.phase = this.rng() * Math.PI * 2;
+        extra.speed = 1.2 + this.rng() * 0.6;
+        extra.range = 1.8 + this.rng() * 0.8;
+      } else if (type === 'fan') {
+        const boxMat = this.getSharedMat('fan_box', () =>
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            roughness: 0.35,
+            metalness: 0.25,
+          })
+        );
+        group.add(new THREE.Mesh(this.getBoxGeo(width, 0.32, depth), boxMat));
+
+        const bladeMat = this.getSharedMat('blade', () => new THREE.MeshStandardMaterial({ color: 0xe0f2fe }));
+        const blade = new THREE.Mesh(this.getBoxGeo(width * 0.7, 0.06, 0.22), bladeMat);
+        blade.position.y = 0.2;
+        group.add(blade);
+        extra.blade = blade;
+      } else if (type === 'blink') {
+        const neonMat = new THREE.MeshStandardMaterial({
+          color: 0x22d3ee,
+          emissive: 0x0891b2,
+          emissiveIntensity: 0.7,
+          transparent: true,
+          opacity: 1,
+        });
+        group.add(new THREE.Mesh(this.getBoxGeo(width, 0.22, depth), neonMat));
+        extra.mat = neonMat;
+        extra.blinkClock = this.lastBlinkOffset;
+        this.lastBlinkOffset = (this.lastBlinkOffset + 1.55) % 3.1;
+        extra.graceTimer = 0;
+        extra.solid = true;
+      } else if (type === 'ice_glass') {
+        const glassMat = this.getSharedMat('ice_glass', () =>
+          new THREE.MeshStandardMaterial({
+            color: 0xbae6fd,
+            roughness: 0.08,
+            metalness: 0.15,
+            transparent: true,
+            opacity: 0.82,
+          })
+        );
+        const glassMesh = new THREE.Mesh(this.getBoxGeo(width, 0.2, depth), glassMat);
+        glassMesh.receiveShadow = true;
+        group.add(glassMesh);
+
+        // Bright frosty rim highlight
+        const rimMat = this.getSharedMat('ice_rim', () =>
+          new THREE.MeshStandardMaterial({ color: 0xf0f9ff, emissive: 0x38bdf8, emissiveIntensity: 0.4 })
+        );
+        const rim = new THREE.Mesh(this.getBoxGeo(width, 0.05, 0.08), rimMat);
+        rim.position.set(0, 0.09, depth * 0.46);
+        group.add(rim);
+      }
+    }
+
+    const plat = {
+      id: String(this.nextId++),
+      s,
+      y,
+      width,
+      halfWidth: isCorner ? Math.max(1.15, width * 0.72) : width * 0.5,
+      topOffset: 0.14,
+      type,
+      isCorner,
+      isMainPath,
+      isRest,
+      group,
+      bounceAnim: 0,
+      ...extra,
+    };
+
+    this.syncTransform(plat);
+    this.scene.add(group);
+    this.platforms.push(plat);
+    return plat;
+  }
+
+  syncTransform(plat) {
+    if (plat.isCorner) {
+      plat.group.position.set(0, plat.y - plat.bounceAnim * 0.25, 0);
+      return;
+    }
+
+    if (plat.type === 'moving') {
+      const tr = getPerimeterTransform(plat.s, 0.68);
+      plat.group.position.set(tr.x, plat.y - plat.bounceAnim * 0.25, tr.z);
+      plat.group.rotation.y = tr.angle;
+      return;
+    }
+
+    // Face-aligned static platform: strictly parallel to its wall face
+    const face = Math.floor(wrapS(plat.s) / FACE_WIDTH);
+    const local = wrapS(plat.s) - face * FACE_WIDTH;
+    const u = local - TOWER_HALF;
+    const offset = 0.68;
+    const yPos = plat.y - plat.bounceAnim * 0.25;
+
+    if (face === 0) {
+      plat.group.position.set(u, yPos, TOWER_HALF + offset);
+      plat.group.rotation.y = 0;
+    } else if (face === 1) {
+      plat.group.position.set(TOWER_HALF + offset, yPos, -u);
+      plat.group.rotation.y = Math.PI / 2;
+    } else if (face === 2) {
+      plat.group.position.set(-u, yPos, -TOWER_HALF - offset);
+      plat.group.rotation.y = Math.PI;
+    } else {
+      plat.group.position.set(-TOWER_HALF - offset, yPos, u);
+      plat.group.rotation.y = -Math.PI / 2;
+    }
+  }
+
+  triggerStep(plat, controlMode = 'classic') {
+    if (plat.type === 'awning') {
+      plat.bounceAnim = 1.0;
+    } else if (plat.type === 'fragile_awning' && plat.fragileTimer < 0) {
+      plat.fragileTimer = controlMode === 'onethumb' ? 0.15 : 0.32;
+    } else if (plat.type === 'blink' && controlMode !== 'onethumb') {
+      plat.graceTimer = 0.6;
+      if (plat.blinkClock > 1.9 && plat.blinkClock < 2.3) {
+        plat.blinkClock = 1.8;
+      }
+    }
+  }
+
+  update(dt, time, cullBelowY) {
+    for (let i = this.platforms.length - 1; i >= 0; i--) {
+      const p = this.platforms[i];
+
+      if (p.bounceAnim > 0) {
+        p.bounceAnim = Math.max(0, p.bounceAnim - dt * 5.5);
+      }
+
+      if (p.type === 'awning' && p.visualGroup) {
+        const pulse = Math.sin(time * 5.2 + (p.phase || 0));
+        p.visualGroup.position.y = pulse * 0.05;
+        p.visualGroup.scale.y = 1 + pulse * 0.12;
+      }
+
+      if (p.type === 'moving') {
+        p.s = wrapS(p.baseS + Math.sin(time * p.speed + p.phase) * p.range);
+      }
+
+      if (p.type === 'fan' && p.blade) {
+        p.blade.rotation.y += dt * 14;
+      }
+
+      if (p.type === 'blink' && p.mat) {
+        if (p.graceTimer > 0) {
+          p.graceTimer = Math.max(0, p.graceTimer - dt);
+        }
+        p.blinkClock = (p.blinkClock + dt) % 3.1;
+        if (p.graceTimer > 0 && p.blinkClock >= 2.3) {
+          p.blinkClock = 2.25;
+        }
+
+        if (p.blinkClock < 1.8) {
+          // Fase 1: solida (1,8 s)
+          p.solid = true;
+          p.mat.opacity = 0.95;
+          p.mat.emissiveIntensity = 0.85;
+        } else if (p.blinkClock < 2.3) {
+          // Fase 2: avviso con lampeggio rapido, ancora solida (0,5 s)
+          p.solid = true;
+          const flash = Math.sin(time * 36) > 0;
+          p.mat.opacity = flash ? 0.95 : 0.32;
+          p.mat.emissiveIntensity = flash ? 1.2 : 0.25;
+        } else {
+          // Fase 3: non solida (0,8 s)
+          p.solid = false;
+          p.mat.opacity = 0.14;
+          p.mat.emissiveIntensity = 0.05;
+        }
+      }
+
+      if (p.type === 'fragile_awning' && p.fragileTimer >= 0) {
+        p.fragileTimer -= dt;
+        if (p.fragileTimer > 0 && p.visualGroup) {
+          p.visualGroup.position.x = (Math.random() - 0.5) * 0.14;
+        } else if (p.fragileTimer <= 0) {
+          p.broken = true;
+          p.fallVel -= 24 * dt;
+          p.y += p.fallVel * dt;
+          if (!p.isCorner) {
+            p.group.rotation.z += dt * 2.5;
+          }
+        }
+      }
+
+      this.syncTransform(p);
+
+      if (p.y < cullBelowY) {
+        this.scene.remove(p.group);
+        this.disposeGroup(p.group);
+        this.platforms.splice(i, 1);
+      }
+    }
+  }
+}

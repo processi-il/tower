@@ -1,0 +1,177 @@
+import * as THREE from 'three';
+
+/**
+ * Builds an articulated, high-contrast original voxel climber character.
+ * Feet rest at y = 0, total height ~0.95 units.
+ * Facing +X by default (aligned with perimeter +s direction).
+ */
+export function createVoxelPlayer() {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const jacketMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xca8a04,
+    emissiveIntensity: 0.15,
+    roughness: 0.45,
+  });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xfed7aa, roughness: 0.7 });
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+
+  // Torso (crisp white climber jacket + yellow chest stripe)
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.34), jacketMat);
+  torso.position.y = 0.43;
+  torso.castShadow = true;
+  bodyPivot.add(torso);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.35), accentMat);
+  stripe.position.y = 0.48;
+  bodyPivot.add(stripe);
+
+  // Small backpack on back (-X) for silhouette readability
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.24), accentMat);
+  pack.position.set(-0.19, 0.45, 0);
+  pack.castShadow = true;
+  bodyPivot.add(pack);
+
+  // Head + Beanie + Goggles/Eyes
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.72, 0);
+  bodyPivot.add(headGroup);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.27, 0.3), skinMat);
+  head.castShadow = true;
+  headGroup.add(head);
+
+  // Dark visor / eyes facing +X
+  for (const ez of [-0.065, 0.065]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.075, 0.055), visorMat);
+    eye.position.set(0.15, 0.01, ez);
+    headGroup.add(eye);
+  }
+
+  // Clean yellow/gold climber beanie
+  const beanie = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.13, 0.32), accentMat);
+  beanie.position.set(0, 0.16, 0);
+  beanie.castShadow = true;
+  headGroup.add(beanie);
+
+  // Accessori opzionali per le skin
+  const crown = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.14, 0.28),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.35 })
+  );
+  crown.position.set(0, 0.24, 0);
+  crown.visible = false;
+  headGroup.add(crown);
+
+  const chefHat = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.17, 0.15, 0.22, 8),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 })
+  );
+  chefHat.position.set(0, 0.26, 0);
+  chefHat.visible = false;
+  headGroup.add(chefHat);
+
+  const visorBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.28), visorMat);
+  visorBar.position.set(0.15, 0.02, 0);
+  visorBar.visible = false;
+  headGroup.add(visorBar);
+
+  // Articulated Arms (pivoted at shoulders y = 0.54)
+  const makeArm = (zOffset) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.54, zOffset);
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.18, 0.11), jacketMat);
+    sleeve.position.y = -0.09;
+    sleeve.castShadow = true;
+    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.11), pantsMat);
+    glove.position.y = -0.22;
+    pivot.add(sleeve, glove);
+    bodyPivot.add(pivot);
+    return pivot;
+  };
+  const armL = makeArm(0.22);
+  const armR = makeArm(-0.22);
+
+  // Articulated Legs (pivoted at hips y = 0.28)
+  const makeLeg = (zOffset) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.28, zOffset);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.13), pantsMat);
+    leg.position.y = -0.09;
+    leg.castShadow = true;
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.14), shoeMat);
+    shoe.position.set(0.02, -0.23, 0);
+    shoe.castShadow = true;
+    pivot.add(leg, shoe);
+    bodyPivot.add(pivot);
+    return pivot;
+  };
+  const legL = makeLeg(0.09);
+  const legR = makeLeg(-0.09);
+
+  return {
+    root,
+    bodyPivot,
+    headGroup,
+    armL,
+    armR,
+    legL,
+    legR,
+    beanie,
+    crown,
+    chefHat,
+    visorBar,
+    materials: { jacketMat, accentMat, pantsMat, skinMat, visorMat, shoeMat },
+    walkPhase: 0,
+  };
+}
+
+export function animateVoxelPlayer(rig, { dt, speedRatio, grounded, vy, squash, spin }) {
+  const sy = 1 + squash;
+  const sxz = 1 / Math.sqrt(Math.max(0.55, sy));
+  rig.bodyPivot.scale.set(sxz, sy, sxz);
+
+  if (!grounded) {
+    const airFactor = THREE.MathUtils.clamp(vy / 12, -1, 1);
+    rig.legL.rotation.z = THREE.MathUtils.lerp(rig.legL.rotation.z, 0.65, dt * 14);
+    rig.legR.rotation.z = THREE.MathUtils.lerp(rig.legR.rotation.z, -0.45, dt * 14);
+    rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, 2.2, dt * 14);
+    rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, -0.55, dt * 14);
+    rig.bodyPivot.position.y = 0;
+    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(
+      rig.bodyPivot.rotation.z,
+      -0.08 * airFactor,
+      dt * 10
+    );
+    rig.headGroup.rotation.z = THREE.MathUtils.lerp(rig.headGroup.rotation.z, 0.12 * airFactor, dt * 10);
+  } else if (speedRatio > 0.08) {
+    rig.walkPhase += dt * (11 + speedRatio * 7);
+    const swing = Math.sin(rig.walkPhase) * 0.92 * Math.min(1, speedRatio + 0.35);
+    const bob = Math.abs(Math.sin(rig.walkPhase)) * 0.075;
+
+    rig.legL.rotation.z = swing;
+    rig.legR.rotation.z = -swing;
+    rig.armL.rotation.z = -swing * 0.85;
+    rig.armR.rotation.z = swing * 0.85;
+    rig.bodyPivot.position.y = bob;
+    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, -0.09, dt * 12);
+    rig.headGroup.rotation.z = Math.sin(rig.walkPhase * 2) * 0.04;
+  } else {
+    rig.walkPhase += dt * 3.0;
+    rig.legL.rotation.z = THREE.MathUtils.lerp(rig.legL.rotation.z, 0, dt * 14);
+    rig.legR.rotation.z = THREE.MathUtils.lerp(rig.legR.rotation.z, 0, dt * 14);
+    rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, 0.06 * Math.sin(rig.walkPhase), dt * 10);
+    rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, -0.06 * Math.sin(rig.walkPhase), dt * 10);
+    rig.bodyPivot.position.y = Math.sin(rig.walkPhase) * 0.02;
+    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, dt * 12);
+    rig.headGroup.rotation.z = THREE.MathUtils.lerp(rig.headGroup.rotation.z, 0, dt * 12);
+  }
+
+  rig.bodyPivot.rotation.y = spin;
+}
