@@ -1,4 +1,6 @@
 // Pannello Debug (?debug=1) — non tocca il pulsante FASE esistente
+import { awardChest, ensureChestState, CHEST_TYPES } from '../game/chests.js';
+import { saveManager } from '../game/save.js';
 
 export function initDebugPanel(game) {
   const params = new URLSearchParams(window.location.search);
@@ -21,6 +23,16 @@ export function initDebugPanel(game) {
       <button data-pw="heart">❤️</button>
       <button id="dbg-coins">+100🪙</button>
     </div>
+    <div class="dbg-actions">
+      <button data-chest="legno">+Legno</button>
+      <button data-chest="argento">+Arg</button>
+      <button data-chest="oro">+Oro</button>
+      <button data-chest="cristallo">+Cris</button>
+    </div>
+    <div class="dbg-actions">
+      <button id="dbg-chest-complete">Completa sblocco</button>
+      <button id="dbg-chest-reset">Azzera bauli</button>
+    </div>
   `;
   document.getElementById('game-shell')?.appendChild(panel);
 
@@ -36,6 +48,43 @@ export function initDebugPanel(game) {
     coinsBtn.blur();
     game.runCoins += 100;
     game.updateHUD();
+  });
+
+  panel.querySelectorAll('button[data-chest]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.blur();
+      const res = awardChest(btn.dataset.chest);
+      game.onReturnHome?.();
+      if (res?.status === 'converted') {
+        game.onShowToast?.(`Slot pieni: baule convertito in ${res.coins} monete`);
+      } else if (res) {
+        game.onShowToast?.(`Debug: ${res.name} aggiunto`);
+      }
+    });
+  });
+
+  panel.querySelector('#dbg-chest-complete')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const ch = ensureChestState();
+    const target = ch.slots.find((s) => s && s.unlocking) || ch.slots.find(Boolean);
+    if (target) {
+      target.unlockedMeters = CHEST_TYPES[target.type]?.meters || 60;
+      target.unlocking = false;
+      saveManager.save();
+      game.onReturnHome?.();
+      game.onShowToast?.('Debug: sblocco baule completato');
+    }
+  });
+
+  panel.querySelector('#dbg-chest-reset')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const ch = ensureChestState();
+    ch.slots = [null, null, null, null];
+    ch.queue = [];
+    ch.chestsSinceNewItem = 0;
+    saveManager.save();
+    game.onReturnHome?.();
+    game.onShowToast?.('Debug: bauli azzerati');
   });
 
   const statsEl = panel.querySelector('#dbg-stats');
