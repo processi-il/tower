@@ -66,10 +66,6 @@ const ui = {
   navProgressBtn: document.getElementById('nav-progress-btn'),
   navShopBtn: document.getElementById('nav-shop-btn'),
   missionsDot: document.getElementById('missions-dot'),
-  firstRunOverlay: document.getElementById('first-run-overlay'),
-  firstOneThumbBtn: document.getElementById('first-onethumb-btn'),
-  firstClassicBtn: document.getElementById('first-classic-btn'),
-  firstRunGoBtn: document.getElementById('first-run-go-btn'),
   gameoverOverlay: document.getElementById('gameover-overlay'),
   overlayTitle: document.getElementById('overlay-title'),
   finalHeight: document.getElementById('final-height'),
@@ -104,10 +100,6 @@ const ui = {
   pauseHomeBtn: document.getElementById('pause-home-btn'),
   pauseMuteBtn: document.getElementById('pause-mute-btn'),
   pauseSettingsBtn: document.getElementById('pause-settings-btn'),
-  touchControls: document.getElementById('touch-controls'),
-  btnLeft: document.getElementById('btn-left'),
-  btnRight: document.getElementById('btn-right'),
-  btnJump: document.getElementById('btn-jump'),
   tutorialOverlay: document.getElementById('tutorial-overlay'),
   toastBanner: document.getElementById('toast-banner'),
 };
@@ -151,7 +143,6 @@ syncMuteUI();
 ensureDailyState();
 const game = new Game(canvas, ui);
 game.setGraphicsQuality(saveManager.data.settings.graphicsQuality);
-ui.touchControls?.classList.toggle('left-handed', Boolean(saveManager.data.settings.leftHanded));
 ui.gameShell?.classList.toggle('reduced-motion', Boolean(saveManager.data.settings.reducedMotion));
 
 const tutorial = new TutorialOverlay(ui.tutorialOverlay);
@@ -360,7 +351,7 @@ const urlSeed = urlSeedParam ? Number(urlSeedParam) : null;
 function startPlay(forceTutorial = false) {
   game.vibrate?.(10);
   game.start(selectedGameMode, Number.isFinite(urlSeed) && urlSeed > 0 ? urlSeed : null);
-  tutorial.maybeStart(game.controlMode, forceTutorial);
+  tutorial.maybeStart(forceTutorial);
 }
 
 ui.startBtn?.addEventListener('click', () => {
@@ -557,35 +548,14 @@ game.onRunFinished = (summary) => {
   syncMenuUI();
 };
 
-// Primo avvio (C8): logo <= 1.5s -> scelta controlli su touch -> direttamente in partita con tutorial
-const isTouch = 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0;
+// Primo avvio (C8): logo <= 1.5s -> direttamente in partita con tutorial
 const isFirstRun = !saveManager.data.settings.tutorialDone && saveManager.data.stats.gamesPlayed === 0;
 
 if (ui.loadingBarFill) ui.loadingBarFill.style.width = '100%';
 setTimeout(() => {
   ui.loadingScreen?.classList.add('hidden');
   if (isFirstRun) {
-    if (isTouch && ui.firstRunOverlay) {
-      let chosen = 'onethumb';
-      ui.firstOneThumbBtn?.addEventListener('click', () => {
-        chosen = 'onethumb';
-        ui.firstOneThumbBtn.classList.add('selected');
-        ui.firstClassicBtn?.classList.remove('selected');
-      });
-      ui.firstClassicBtn?.addEventListener('click', () => {
-        chosen = 'classic';
-        ui.firstClassicBtn.classList.add('selected');
-        ui.firstOneThumbBtn?.classList.remove('selected');
-      });
-      ui.firstRunGoBtn?.addEventListener('click', () => {
-        game.setControlMode(chosen);
-        ui.firstRunOverlay.classList.add('hidden');
-        startPlay(true);
-      });
-      ui.firstRunOverlay.classList.remove('hidden');
-    } else {
-      startPlay(true);
-    }
+    startPlay(true);
   } else {
     ui.homeScreen?.classList.remove('hidden');
   }
@@ -614,9 +584,10 @@ game.onFrameTick = (now, dt) => {
   if (game.state === 'playing' && !document.hidden) {
     tutorial.update(dt, {
       moved: Math.abs(game.player.vs) > 0.5,
-      jumped: !game.player.grounded && game.player.vy > 4,
+      s: game.player.s,
+      landings: game.totalLandings,
+      vy: game.player.vy,
       nearCorner: game.isNearCorner(game.player.s),
-      controlMode: game.controlMode,
     });
 
     // Ignora i primi 8 secondi di partita

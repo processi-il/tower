@@ -305,7 +305,7 @@ export function ensureChestState() {
       slots: [null, null, null, null],
       queue: [],
       chestsSinceNewItem: 0,
-      milestonesClaimed: { normal: [], onethumb: [] },
+      milestonesClaimed: { normal: [] },
       opened: { legno: 0, argento: 0, oro: 0, cristallo: 0 },
       nextId: 1,
       pendingBoosts: { shield: 0, magnet: 0 },
@@ -417,10 +417,9 @@ export function addUnlockMeters(meters) {
 
 export function checkAndAwardHeightMilestones(modeKey, maxMeters) {
   const ch = ensureChestState();
-  const key = modeKey === 'onethumb' ? 'onethumb' : modeKey === 'classic' ? 'normal' : null;
-  if (!key) return [];
-  if (!ch.milestonesClaimed[key]) ch.milestonesClaimed[key] = [];
-  const claimed = ch.milestonesClaimed[key];
+  if (modeKey !== 'normal') return [];
+  if (!ch.milestonesClaimed.normal) ch.milestonesClaimed.normal = [];
+  const claimed = ch.milestonesClaimed.normal;
   const awarded = [];
 
   for (const ms of HEIGHT_MILESTONES) {

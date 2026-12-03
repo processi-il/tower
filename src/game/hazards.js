@@ -249,15 +249,14 @@ export class HazardManager {
     });
   }
 
-  getWindVelocity(biomeId, playerY = 0, controlMode = 'classic') {
+  getWindVelocity(biomeId, playerY = 0) {
     if (this.windActive <= 0) return 0;
     if (biomeId === 'balconies') return 0;
     const lateDiff = Math.max(0, Math.min(1, (playerY - 220) / 280));
-    const modeScale = controlMode === 'onethumb' ? 0.7 : 1.0;
-    return this.windDir * (2.1 + lateDiff * 0.9) * modeScale;
+    return this.windDir * (2.1 + lateDiff * 0.9) * 0.7;
   }
 
-  update(dt, time, player, cameraY, biomeId, hazardScale = 1.0) {
+  update(dt, time, player, cameraY, biomeId) {
     if (biomeId === 'garden') {
       this.windActive = 0;
       this.windWarn = 0;
@@ -276,7 +275,7 @@ export class HazardManager {
         const lateDiff = Math.max(0, Math.min(1, (player.y - 220) / 280));
         const minRate = 2.2 - lateDiff * 0.6;
         const rate = Math.max(minRate, 4.8 - player.y / 95);
-        this.fallingTimer = (rate + Math.random() * 1.5) / hazardScale;
+        this.fallingTimer = (rate + Math.random() * 1.5) / 0.9;
         this.spawnFallingHazard(player.s, cameraY, biomeId, player.y);
       }
     }

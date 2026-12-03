@@ -175,9 +175,8 @@ export function getAchievementProgress(def) {
   let val = 0;
   if (def.stat === 'bestMeters') {
     val = Math.max(
-      saveManager.data.best.classic.meters,
-      saveManager.data.best.onethumb.meters,
-      saveManager.data.best.suddendeath.meters
+      saveManager.data.best.normal?.meters || 0,
+      saveManager.data.best.suddendeath?.meters || 0
     );
   } else if (def.stat === 'biomesCount') {
     val = (st.visitedBiomes || []).length;

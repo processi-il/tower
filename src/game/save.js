@@ -1,7 +1,7 @@
 // Persistenza centralizzata con versione schema e migrazione automatica
 
 const SAVE_KEY = 'tower_save_v1';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 function estimateDefaultQuality() {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'high';
@@ -23,13 +23,11 @@ function defaultSaveData() {
   return {
     version: SCHEMA_VERSION,
     best: {
-      classic: { meters: 0, score: 0 },
-      onethumb: { meters: 0, score: 0 },
+      normal: { meters: 0, score: 0 },
       suddendeath: { meters: 0, score: 0 },
       zen: { meters: 0, score: 0 },
     },
     settings: {
-      controlMode: null, // null -> auto-detect touch/desktop
       dragSensitivity: 'medium',
       cornerKickMode: 'auto',
       muted: false,
@@ -99,14 +97,13 @@ function defaultSaveData() {
       slots: [null, null, null, null], // { id, type, unlockedMeters, unlocking: bool, obtainedAt }
       queue: [], // max 4
       chestsSinceNewItem: 0,
-      milestonesClaimed: { normal: [], onethumb: [] },
+      milestonesClaimed: { normal: [] },
       opened: { legno: 0, argento: 0, oro: 0, cristallo: 0 },
       nextId: 1,
       pendingBoosts: { shield: 0, magnet: 0 },
     },
     leaderboard: {
-      classic: [],
-      onethumb: [],
+      normal: [],
       suddendeath: [],
       zen: [],
     },
@@ -132,31 +129,73 @@ function migrateLegacyKeys(data) {
   try {
     const oldBestClassic = Number(localStorage.getItem('tower_climb_best_m') || 0);
     const oldBestOneThumb = Number(localStorage.getItem('tower_climb_best_m_onethumb') || 0);
-    const oldMode = localStorage.getItem('tower_control_mode');
     const oldSens = localStorage.getItem('tower_drag_sensitivity');
     const oldCorner = localStorage.getItem('tower_corner_kick_mode');
     const oldMuted = localStorage.getItem('tower_climb_muted');
 
-    if (oldBestClassic > data.best.classic.meters) {
-      data.best.classic.meters = oldBestClassic;
-    }
-    if (oldBestOneThumb > data.best.onethumb.meters) {
-      data.best.onethumb.meters = oldBestOneThumb;
-    }
-    if (oldMode && !data.settings.controlMode) {
-      data.settings.controlMode = oldMode;
+    const bestOld = Math.max(oldBestClassic, oldBestOneThumb);
+    if (bestOld > data.best.normal.meters) {
+      data.best.normal.meters = bestOld;
     }
     if (oldSens) {
       data.settings.dragSensitivity = oldSens;
     }
     if (oldCorner) {
-      data.settings.cornerKickMode = oldCorner;
+      data.settings.cornerKickMode = oldCorner === 'second_finger' ? 'auto' : oldCorner;
     }
     if (oldMuted !== null) {
       data.settings.muted = oldMuted === 'true';
     }
   } catch {
     // Ignora errori localStorage
+  }
+}
+
+function migrateV2ToV3(base, parsed) {
+  const bestNormalM = Math.max(
+    base.best.normal?.meters || 0,
+    parsed?.best?.normal?.meters || 0,
+    parsed?.best?.classic?.meters || 0,
+    parsed?.best?.onethumb?.meters || 0
+  );
+  const bestNormalS = Math.max(
+    base.best.normal?.score || 0,
+    parsed?.best?.normal?.score || 0,
+    parsed?.best?.classic?.score || 0,
+    parsed?.best?.onethumb?.score || 0
+  );
+  base.best.normal = { meters: bestNormalM, score: bestNormalS };
+
+  const lbClassic = Array.isArray(parsed?.leaderboard?.classic) ? parsed.leaderboard.classic : [];
+  const lbOne = Array.isArray(parsed?.leaderboard?.onethumb) ? parsed.leaderboard.onethumb : [];
+  const lbNormal = Array.isArray(parsed?.leaderboard?.normal) ? parsed.leaderboard.normal : [];
+  if (lbClassic.length > 0 || lbOne.length > 0) {
+    base.leaderboard.normal = [...lbNormal, ...lbClassic, ...lbOne]
+      .sort((a, b) => (b.score || 0) - (a.score || 0) || (b.meters || 0) - (a.meters || 0))
+      .slice(0, 10);
+  }
+
+  const msNormal = Array.isArray(parsed?.chests?.milestonesClaimed?.normal)
+    ? parsed.chests.milestonesClaimed.normal
+    : [];
+  const msOne = Array.isArray(parsed?.chests?.milestonesClaimed?.onethumb)
+    ? parsed.chests.milestonesClaimed.onethumb
+    : [];
+  base.chests.milestonesClaimed = {
+    normal: Array.from(new Set([...msNormal, ...msOne])),
+  };
+
+  if (base.settings.cornerKickMode === 'second_finger') {
+    base.settings.cornerKickMode = 'auto';
+  }
+
+  // Rimuove le chiavi non più usate
+  delete base.best.classic;
+  delete base.best.onethumb;
+  delete base.settings.controlMode;
+  if (base.leaderboard) {
+    delete base.leaderboard.classic;
+    delete base.leaderboard.onethumb;
   }
 }
 
@@ -175,6 +214,7 @@ class SaveManager {
         const prevVersion = parsed?.version || 1;
         mergeDeep(base, parsed);
         if (prevVersion < SCHEMA_VERSION) {
+          migrateV2ToV3(base, parsed);
           needsPersist = true;
         }
       } else {

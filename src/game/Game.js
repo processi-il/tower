@@ -41,7 +41,6 @@ const AWNING_BOUNCE_VEL = 17.8;
 const FAN_BOOST_VEL = 20.5;
 const PLAYER_RADIUS = 0.36;
 const PLAYER_HEIGHT = 0.92;
-const ONETHUMB_HAZARD_SCALE = 0.9;
 const FIXED_DT = 1 / 120;
 const POWERUP_KEYS = ['rocket', 'shield', 'magnet', 'slowmo'];
 
@@ -169,11 +168,10 @@ export class Game {
     this.playerMesh.add(this.cornerRing);
 
     const sData = saveManager.data.settings;
-    this.input = { left: false, right: false, jumpHeld: false };
+    this.input = { left: false, right: false };
     this.drag = { pointerId: null, anchorX: 0, ratio: 0 };
-    this.controlMode = sData.controlMode || (isTouchDevice() ? 'onethumb' : 'classic');
     this.dragSensitivity = sData.dragSensitivity || 'medium';
-    this.cornerKickMode = sData.cornerKickMode || 'auto';
+    this.cornerKickMode = sData.cornerKickMode === 'off' ? 'off' : 'auto';
     this.state = 'menu'; // 'menu' | 'playing' | 'paused' | 'countdown' | 'dying' | 'gameover'
     this.resumeCountdown = 0;
     this.deathTimer = 0;
@@ -184,8 +182,7 @@ export class Game {
     this.fovBoost = 0;
     this.streakSpawnTimer = 0;
     this.gameOverTimestamp = 0;
-    this.bestMetersClassic = saveManager.data.best.classic.meters;
-    this.bestMetersOneThumb = saveManager.data.best.onethumb.meters;
+    this.bestMeters = saveManager.data.best.normal?.meters || 0;
     this.gameMode = 'standard'; // 'standard' | 'suddendeath' | 'zen' | 'daily'
     this.forcedSeed = null;
     this.onRunFinished = null;
@@ -287,7 +284,7 @@ export class Game {
       lastPlatS: 3.0,
       coyoteTimer: 0,
       jumpBuffer: 0,
-      autoJumpDelay: this.controlMode === 'onethumb' ? 0.4 : 0,
+      autoJumpDelay: 0.4,
       autoJumpPending: false,
       restTimer: 0,
       lastPlatType: 'balcony',
@@ -380,7 +377,7 @@ export class Game {
   getActiveBestKey() {
     if (this.gameMode === 'suddendeath') return 'suddendeath';
     if (this.gameMode === 'zen') return 'zen';
-    return this.controlMode === 'onethumb' ? 'onethumb' : 'classic';
+    return 'normal';
   }
 
   getBestMeters() {
@@ -406,25 +403,8 @@ export class Game {
     if (score > saveManager.data.best[key].score) {
       saveManager.data.best[key].score = score;
     }
-    this.bestMetersClassic = saveManager.data.best.classic.meters;
-    this.bestMetersOneThumb = saveManager.data.best.onethumb.meters;
+    this.bestMeters = saveManager.data.best.normal?.meters || 0;
     saveManager.save();
-  }
-
-  syncControlsVisibility() {
-    if (!this.ui.touchControls) return;
-    const showClassicTouch =
-      (this.state === 'playing' || this.state === 'countdown') && this.controlMode === 'classic';
-    this.ui.touchControls.classList.toggle('hidden', !showClassicTouch);
-  }
-
-  setControlMode(mode) {
-    this.controlMode = mode === 'onethumb' ? 'onethumb' : 'classic';
-    saveManager.data.settings.controlMode = this.controlMode;
-    saveManager.save();
-    this.clearInputs();
-    this.syncControlsVisibility();
-    this.updateHUD();
   }
 
   setDragSensitivity(sens) {
@@ -434,7 +414,7 @@ export class Game {
   }
 
   setCornerKickMode(mode) {
-    this.cornerKickMode = ['auto', 'second_finger', 'off'].includes(mode) ? mode : 'auto';
+    this.cornerKickMode = mode === 'off' ? 'off' : 'auto';
     saveManager.data.settings.cornerKickMode = this.cornerKickMode;
     saveManager.save();
   }
@@ -450,7 +430,6 @@ export class Game {
       if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
       this.ui.hud.classList.remove('hidden');
     }
-    this.syncControlsVisibility();
     this.visitedBiomes.add(nextBiome.id);
     sound.zoneUp();
     this.ui.zoneBannerTitle.textContent = nextBiome.bannerTitle;
@@ -462,7 +441,6 @@ export class Game {
   clearInputs() {
     this.input.left = false;
     this.input.right = false;
-    this.input.jumpHeld = false;
     this.drag.pointerId = null;
     this.drag.ratio = 0;
     if (this.ui.thumbIndicator) this.ui.thumbIndicator.classList.add('hidden');
@@ -519,12 +497,10 @@ export class Game {
     if (this.ui.homeScreen) this.ui.homeScreen.classList.add('hidden');
     if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
-    if (this.ui.firstRunOverlay) this.ui.firstRunOverlay.classList.add('hidden');
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
     if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
     if (this.ui.confettiLayer) this.ui.confettiLayer.classList.add('hidden');
     this.ui.hud.classList.remove('hidden');
-    this.syncControlsVisibility();
   }
 
   goToHome() {
@@ -536,7 +512,6 @@ export class Game {
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
     if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
     if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
-    if (this.ui.touchControls) this.ui.touchControls.classList.add('hidden');
     if (this.ui.zoneBanner) this.ui.zoneBanner.classList.add('hidden');
     if (this.ui.windBadge) this.ui.windBadge.classList.add('hidden');
     if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
@@ -785,12 +760,12 @@ export class Game {
     if (this.ui.gameoverDetailsBody) this.ui.gameoverDetailsBody.classList.add('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.remove('hidden');
-    this.ui.touchControls.classList.add('hidden');
     this.ui.zoneBanner.classList.add('hidden');
     this.ui.windBadge.classList.add('hidden');
     if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
     if (this.ui.restBadge) this.ui.restBadge.classList.add('hidden');
     if (this.ui.powerupBadge) this.ui.powerupBadge.classList.add('hidden');
+    if (this.ui.tutorialOverlay) this.ui.tutorialOverlay.classList.add('hidden');
   }
 
   handleResize() {
@@ -843,14 +818,6 @@ export class Game {
 
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.input.left = true;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') this.input.right = true;
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
-        e.preventDefault();
-        if (this.state === 'gameover' && performance.now() - this.gameOverTimestamp < 600) {
-          return;
-        }
-        this.input.jumpHeld = true;
-        if (!e.repeat) this.triggerJumpInput();
-      }
       if (e.code === 'Enter' && (this.state === 'menu' || this.state === 'gameover')) {
         if (e.target && e.target.tagName === 'BUTTON') return;
         if (this.state === 'gameover' && performance.now() - this.gameOverTimestamp < 600) {
@@ -863,70 +830,9 @@ export class Game {
     window.addEventListener('keyup', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.input.left = false;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') this.input.right = false;
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
-        this.input.jumpHeld = false;
-      }
     });
 
-    const touchGroupLeft = this.ui.btnLeft.parentElement;
-    let activeMovePointerId = null;
-
-    const updateMoveFromPointer = (e) => {
-      const rect = touchGroupLeft.getBoundingClientRect();
-      const isLeft = e.clientX < rect.left + rect.width * 0.5;
-      this.input.left = isLeft;
-      this.input.right = !isLeft;
-      this.ui.btnLeft.classList.toggle('active', isLeft);
-      this.ui.btnRight.classList.toggle('active', !isLeft);
-    };
-
-    const clearMovePointer = (e) => {
-      if (activeMovePointerId !== null && e.pointerId !== activeMovePointerId) return;
-      activeMovePointerId = null;
-      this.input.left = false;
-      this.input.right = false;
-      this.ui.btnLeft.classList.remove('active');
-      this.ui.btnRight.classList.remove('active');
-    };
-
-    touchGroupLeft.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      activeMovePointerId = e.pointerId;
-      if (touchGroupLeft.setPointerCapture) {
-        try {
-          touchGroupLeft.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignora se non supportato
-        }
-      }
-      updateMoveFromPointer(e);
-    });
-
-    touchGroupLeft.addEventListener('pointermove', (e) => {
-      if (activeMovePointerId === null || e.pointerId !== activeMovePointerId) return;
-      e.preventDefault();
-      updateMoveFromPointer(e);
-    });
-
-    touchGroupLeft.addEventListener('pointerup', clearMovePointer);
-    touchGroupLeft.addEventListener('pointercancel', clearMovePointer);
-    touchGroupLeft.addEventListener('lostpointercapture', clearMovePointer);
-
-    this.ui.btnJump.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.input.jumpHeld = true;
-      this.ui.btnJump.classList.add('active');
-      this.triggerJumpInput();
-    });
-    const releaseJump = () => {
-      this.input.jumpHeld = false;
-      this.ui.btnJump.classList.remove('active');
-    };
-    this.ui.btnJump.addEventListener('pointerup', releaseJump);
-    this.ui.btnJump.addEventListener('pointercancel', releaseJump);
-    this.ui.btnJump.addEventListener('pointerleave', releaseJump);
-
-    // Controllo "Un pollice": trascinamento relativo reattivo sul canvas
+    // Trascinamento relativo reattivo sul canvas (touch e mouse)
     const getMaxDragDx = () =>
       this.dragSensitivity === 'low' ? 38 : this.dragSensitivity === 'high' ? 18 : 26;
 
@@ -943,7 +849,7 @@ export class Game {
     };
 
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (this.state !== 'playing' || this.controlMode !== 'onethumb') return;
+      if (this.state !== 'playing') return;
       e.preventDefault();
       if (this.drag.pointerId === null) {
         this.drag.pointerId = e.pointerId;
@@ -957,13 +863,11 @@ export class Game {
           }
         }
         updateThumbIndicator(e.clientX, e.clientY, 0);
-      } else if (this.cornerKickMode !== 'off') {
-        this.triggerJumpInput();
       }
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (this.controlMode !== 'onethumb' || e.pointerId !== this.drag.pointerId) return;
+      if (e.pointerId !== this.drag.pointerId) return;
       e.preventDefault();
       const maxDx = getMaxDragDx();
       let dx = e.clientX - this.drag.anchorX;
@@ -1022,11 +926,6 @@ export class Game {
     } else if (type === 'slowmo') {
       this.powerups.slowmo = 5.0;
     }
-  }
-
-  triggerJumpInput() {
-    if (this.state !== 'playing') return;
-    this.player.jumpBuffer = 0.13;
   }
 
   refreshPlayerSkin() {
@@ -1159,10 +1058,10 @@ export class Game {
       p.lastPlatS = p.standingPlat.s;
     }
 
-    // Horizontal movement along perimeter (tastiera o trascinamento Un pollice)
+    // Horizontal movement along perimeter (trascinamento o frecce ←/→ per accessibilità)
     const kbDir = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
-    const moveAxis = kbDir !== 0 ? kbDir : this.controlMode === 'onethumb' ? this.drag.ratio : 0;
-    const rawWindVel = this.hazardManager.getWindVelocity(this.currentBiomeId, p.y, this.controlMode);
+    const moveAxis = kbDir !== 0 ? kbDir : this.drag.ratio;
+    const rawWindVel = this.hazardManager.getWindVelocity(this.currentBiomeId, p.y);
     // Il giocatore fermo sulla piattaforma non scivola via per il vento
     const windVel = !p.grounded || Math.abs(moveAxis) > 0.05 ? rawWindVel : 0;
     const targetVs = moveAxis * MOVE_SPEED;
@@ -1182,64 +1081,57 @@ export class Game {
       p.facing = moveAxis > 0 ? 1 : -1;
     }
 
-    // Salto automatico in modalità "Un pollice" (partenza dopo 0,4s, riposo 1s, altrimenti salto immediato)
-    if (this.controlMode === 'onethumb') {
-      if (!p.grounded) {
-        p.autoJumpDelay = 0;
-        p.restTimer = 0;
-        p.autoJumpPending = false;
-      } else if (p.autoJumpDelay > 0) {
-        p.autoJumpDelay -= dt;
-        if (p.autoJumpDelay <= 0) {
-          p.jumpBuffer = 0.13;
-        }
-      } else if (p.restTimer > 0) {
-        p.restTimer -= dt;
-        if (p.restTimer <= 0) {
-          p.jumpBuffer = 0.13;
-        }
+    // Salto automatico (partenza dopo 0,4s, riposo 1s, altrimenti salto immediato)
+    if (!p.grounded) {
+      p.autoJumpDelay = 0;
+      p.restTimer = 0;
+      p.autoJumpPending = false;
+    } else if (p.autoJumpDelay > 0) {
+      p.autoJumpDelay -= dt;
+      if (p.autoJumpDelay <= 0) {
+        p.jumpBuffer = 0.13;
       }
+    } else if (p.restTimer > 0) {
+      p.restTimer -= dt;
+      if (p.restTimer <= 0) {
+        p.jumpBuffer = 0.13;
+      }
+    }
 
-      // Calcio da spigolo automatico solo in caduta libera senza piattaforma sotto (evita salti involontari al cambio spigolo)
-      if (
-        this.cornerKickMode === 'auto' &&
-        !p.grounded &&
-        p.coyoteTimer <= 0 &&
-        p.cornerKickAvailable &&
-        p.vy < -8.0 &&
-        this.isNearCorner(p.s)
-      ) {
-        const hasPlatformBelow = this.platformManager.platforms.some((plat) => {
-          if (plat.broken || (plat.type === 'blink' && !plat.solid)) return false;
-          const top = plat.y + plat.topOffset;
-          return top <= p.y && p.y - top < 2.8 && Math.abs(shortestSDiff(p.s, plat.s)) <= plat.halfWidth + PLAYER_RADIUS;
-        });
-        if (!hasPlatformBelow) {
-          const nearestCornerS = (Math.round(p.s / FACE_WIDTH) % 4) * FACE_WIDTH;
-          const dirToCorner = shortestSDiff(p.s, nearestCornerS);
-          if (
-            Math.abs(moveAxis) > 0.15 &&
-            (Math.sign(moveAxis) === Math.sign(dirToCorner) || Math.abs(dirToCorner) < 0.25)
-          ) {
-            p.jumpBuffer = 0.13;
-          }
+    // Calcio da spigolo automatico solo in caduta libera senza piattaforma sotto (evita salti involontari al cambio spigolo)
+    if (
+      this.cornerKickMode === 'auto' &&
+      !p.grounded &&
+      p.coyoteTimer <= 0 &&
+      p.cornerKickAvailable &&
+      p.vy < -8.0 &&
+      this.isNearCorner(p.s)
+    ) {
+      const hasPlatformBelow = this.platformManager.platforms.some((plat) => {
+        if (plat.broken || (plat.type === 'blink' && !plat.solid)) return false;
+        const top = plat.y + plat.topOffset;
+        return top <= p.y && p.y - top < 2.8 && Math.abs(shortestSDiff(p.s, plat.s)) <= plat.halfWidth + PLAYER_RADIUS;
+      });
+      if (!hasPlatformBelow) {
+        const nearestCornerS = (Math.round(p.s / FACE_WIDTH) % 4) * FACE_WIDTH;
+        const dirToCorner = shortestSDiff(p.s, nearestCornerS);
+        if (
+          Math.abs(moveAxis) > 0.15 &&
+          (Math.sign(moveAxis) === Math.sign(dirToCorner) || Math.abs(dirToCorner) < 0.25)
+        ) {
+          p.jumpBuffer = 0.13;
         }
       }
     }
 
-    // Timers & combo decay a terra
+    // Coyote time & interruzione combo se si cade sotto la piattaforma di partenza
     if (p.grounded) {
       p.coyoteTimer = 0.11;
-      if (this.combo > 0 && p.restTimer <= 0 && p.autoJumpDelay <= 0) {
-        this.groundedComboTimer += dt;
-        if (this.groundedComboTimer > 0.25) {
-          this.combo = 0;
-          this.groundedComboTimer = 0;
-        }
-      }
     } else {
       p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
-      this.groundedComboTimer = 0;
+      if (this.combo > 0 && p.vy < 0 && p.y < this.lastComboPlatY - 1.5) {
+        this.combo = 0;
+      }
     }
     if (p.jumpBuffer > 0) {
       p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
@@ -1269,11 +1161,6 @@ export class Game {
         sound.wallKick();
         this.vibrate(15);
       }
-    }
-
-    // Variable jump height (solo in modalità Classico)
-    if (this.controlMode === 'classic' && p.vy > 3.0 && !this.input.jumpHeld && !p.isBoosted) {
-      p.vy = Math.max(3.0, p.vy - 68.0 * dt);
     }
 
     // Vertical gravity (scaled by biome) & swept platform collision
@@ -1312,11 +1199,10 @@ export class Game {
             p.y = platTop;
             p.standingPlat = plat;
             p.lastPlatS = plat.s;
-            this.platformManager.triggerStep(plat, this.controlMode);
+            this.platformManager.triggerStep(plat);
 
             if (plat.type === 'awning') {
-              p.vy =
-                this.controlMode === 'onethumb' || this.input.jumpHeld ? AWNING_BOUNCE_VEL : 14.0;
+              p.vy = AWNING_BOUNCE_VEL;
               p.grounded = false;
               p.cornerKickAvailable = true;
               p.isBoosted = true;
@@ -1341,11 +1227,14 @@ export class Game {
               p.isBoosted = false;
               p.squash = -0.25;
               this.totalLandings += 1;
-              this.groundedComboTimer = 0;
 
-              // Conta perfetto e combo solo su una piattaforma nuova e più alta (evita punti infiniti sul posto)
+              // Conta perfetto e combo solo su una piattaforma nuova e più alta;
+              // la combo si interrompe se si atterra più in basso della piattaforma di partenza
               const isNewHigherPlat =
                 plat.id !== this.lastComboPlatId && plat.y > this.lastComboPlatY + 0.5;
+              if (plat.y < this.lastComboPlatY - 0.1) {
+                this.combo = 0;
+              }
               if (isNewHigherPlat) {
                 this.lastComboPlatId = plat.id;
                 this.lastComboPlatY = plat.y;
@@ -1386,23 +1275,21 @@ export class Game {
               } else if (!isPerfect) {
                 sound.land();
               }
-              if (this.controlMode === 'onethumb') {
-                if (plat.isRest) {
-                  if (!wasGrounded || prevStandingPlat !== plat) {
-                    p.restTimer = 1.0;
-                    p.autoJumpPending = false;
-                  }
-                } else {
-                  // Salto immediato all'atterraggio in modalità Un pollice
-                  p.vy = JUMP_VEL;
-                  p.grounded = false;
-                  p.standingPlat = null;
-                  p.coyoteTimer = 0;
-                  p.jumpBuffer = 0;
-                  p.squash = 0.35;
-                  sound.jump(false);
-                  this.vibrate(12);
+              if (plat.isRest) {
+                if (!wasGrounded || prevStandingPlat !== plat) {
+                  p.restTimer = 1.0;
+                  p.autoJumpPending = false;
                 }
+              } else {
+                // Salto immediato all'atterraggio
+                p.vy = JUMP_VEL;
+                p.grounded = false;
+                p.standingPlat = null;
+                p.coyoteTimer = 0;
+                p.jumpBuffer = 0;
+                p.squash = 0.35;
+                sound.jump(false);
+                this.vibrate(12);
               }
             }
             break;
@@ -1435,11 +1322,10 @@ export class Game {
     );
 
     if (this.gameMode !== 'zen') {
-      const hazardScale = this.controlMode === 'onethumb' ? ONETHUMB_HAZARD_SCALE : 1.0;
       while (this.lastBarricadeY < aheadY - 8) {
         const lateDiff = Math.max(0, Math.min(1, (this.lastBarricadeY - 220) / 280));
-        const minStep = (13 - lateDiff * 4) / hazardScale;
-        const span = (8 - lateDiff * 2) / hazardScale;
+        const minStep = (13 - lateDiff * 4) / 0.9;
+        const span = (8 - lateDiff * 2) / 0.9;
         this.lastBarricadeY += minStep + Math.random() * span;
         const bBiome = getBiomeForHeight(Math.floor(this.lastBarricadeY));
         this.trySpawnValidBarricade(this.lastBarricadeY, bBiome.id);
@@ -1448,7 +1334,6 @@ export class Game {
   }
 
   isBarricadePosValid(s, y, face) {
-    const extraSafe = this.controlMode === 'onethumb' ? 0.3 : 0;
     for (const plat of this.platformManager.platforms) {
       if (plat.broken) continue;
 
@@ -1460,7 +1345,7 @@ export class Game {
       const range = plat.type === 'moving' ? plat.range || 0 : 0;
       const ds = Math.max(0, Math.abs(shortestSDiff(s, refS)) - range);
       const dy = Math.abs(y - plat.y);
-      if (dy < 1.6 && ds < 2.5 + extraSafe) {
+      if (dy < 1.6 && ds < 2.8) {
         return false;
       }
 
@@ -1696,8 +1581,7 @@ export class Game {
               this.elapsed,
               this.player,
               this.cameraY,
-              this.currentBiomeId,
-              this.controlMode === 'onethumb' ? ONETHUMB_HAZARD_SCALE : 1.0
+              this.currentBiomeId
             );
       this.syncPlayerMesh(dt);
       this.updateCamera(dt);
@@ -1844,7 +1728,7 @@ export class Game {
 
       if (this.ui.restBadge && this.ui.restBarFill) {
         const restPct =
-          this.controlMode === 'onethumb' && this.player.restTimer > 0
+          this.player.restTimer > 0
             ? Math.max(0, Math.min(100, Math.round((1 - this.player.restTimer) * 100)))
             : -1;
         if (this.hudCache.restPct !== restPct) {

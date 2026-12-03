@@ -602,16 +602,11 @@ export class PlatformManager {
     }
   }
 
-  triggerStep(plat, controlMode = 'classic') {
+  triggerStep(plat) {
     if (plat.type === 'awning') {
       plat.bounceAnim = 1.0;
     } else if (plat.type === 'fragile_awning' && plat.fragileTimer < 0) {
-      plat.fragileTimer = controlMode === 'onethumb' ? 0.15 : 0.32;
-    } else if (plat.type === 'blink' && controlMode !== 'onethumb') {
-      plat.graceTimer = 0.6;
-      if (plat.blinkClock > 1.9 && plat.blinkClock < 2.3) {
-        plat.blinkClock = 1.8;
-      }
+      plat.fragileTimer = 0.15;
     }
   }
 

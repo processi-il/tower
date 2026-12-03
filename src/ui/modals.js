@@ -580,17 +580,9 @@ export class ModalManager {
     this.titleEl.textContent = 'IMPOSTAZIONI';
     this.updateCoinsHeader();
     const s = saveManager.data.settings;
-    const ctrl = this.game.controlMode;
 
     this.bodyEl.innerHTML = `
       <div class="settings-group-title">Controlli</div>
-      <div class="settings-row">
-        <span>Modalità</span>
-        <div class="seg-group" id="seg-ctrl">
-          <button class="seg-btn ${ctrl === 'onethumb' ? 'active' : ''}" data-val="onethumb">Un pollice</button>
-          <button class="seg-btn ${ctrl === 'classic' ? 'active' : ''}" data-val="classic">Classico</button>
-        </div>
-      </div>
       <div class="settings-row">
         <span>Sensibilità</span>
         <div class="seg-group" id="seg-sens">
@@ -603,7 +595,6 @@ export class ModalManager {
         <span>Calcio spigolo</span>
         <div class="seg-group" id="seg-corner">
           <button class="seg-btn ${s.cornerKickMode === 'auto' ? 'active' : ''}" data-val="auto">Auto</button>
-          <button class="seg-btn ${s.cornerKickMode === 'second_finger' ? 'active' : ''}" data-val="second_finger">2° dito</button>
           <button class="seg-btn ${s.cornerKickMode === 'off' ? 'active' : ''}" data-val="off">Spento</button>
         </div>
       </div>
@@ -655,12 +646,6 @@ export class ModalManager {
       </div>
     `;
 
-    this.bodyEl.querySelectorAll('#seg-ctrl .seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.game.setControlMode(btn.dataset.val);
-        this.renderSettings();
-      });
-    });
     this.bodyEl.querySelectorAll('#seg-sens .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.game.setDragSensitivity(btn.dataset.val);
