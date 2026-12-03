@@ -18,12 +18,92 @@ export class TowerBuilder {
     const coreGeo = new THREE.BoxGeometry(TOWER_HALF * 2, CHUNK_HEIGHT, TOWER_HALF * 2);
     const trimGeo = new THREE.BoxGeometry(TOWER_HALF * 2 + 0.16, 0.24, TOWER_HALF * 2 + 0.16);
     trimGeo.translate(0, -CHUNK_HEIGHT * 0.5 + 0.12, 0);
-    this.chunkGeo = mergeGeometries([coreGeo, trimGeo], true);
+
+    // Pilastri d'angolo (cantonali) uniti nella geometria del blocco
+    const pillarParts = [trimGeo];
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const p = new THREE.BoxGeometry(0.26, CHUNK_HEIGHT, 0.26);
+        p.translate(sx * (TOWER_HALF - 0.04), 0, sz * (TOWER_HALF - 0.04));
+        pillarParts.push(p);
+      }
+    }
+    const mergedTrim = mergeGeometries(pillarParts, false);
+    pillarParts.forEach((g) => g.dispose());
+
+    this.chunkGeo = mergeGeometries([coreGeo, mergedTrim], true);
     coreGeo.dispose();
-    trimGeo.dispose();
+    mergedTrim.dispose();
 
     this.winGeo = new THREE.BoxGeometry(0.95, 1.35, 0.08);
+    this.decoGeoCache = {};
+    this.plaqueGeo = new THREE.PlaneGeometry(1.1, 0.44);
+    this.plaqueMatCache = {};
     this._dummy = new THREE.Object3D();
+  }
+
+  getBiomeDecoGeo(biomeId) {
+    if (this.decoGeoCache[biomeId]) return this.decoGeoCache[biomeId];
+    const parts = [];
+    const addBox = (w, h, d, x, y, z) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      parts.push(g);
+    };
+    const surface = TOWER_HALF + 0.08;
+    if (biomeId === 'balconies') {
+      // Condizionatori e tubo grondaia
+      addBox(0.55, 0.38, 0.24, -0.8, 0.3, surface);
+      addBox(0.12, CHUNK_HEIGHT, 0.12, 2.3, 0, surface - 0.02);
+      addBox(0.55, 0.38, 0.24, 0.9, -0.4, -surface);
+    } else if (biomeId === 'awnings') {
+      // Insegne negozi e lampioncini
+      addBox(1.5, 0.42, 0.12, 0, 0.2, surface);
+      addBox(0.22, 0.3, 0.22, -2.1, 0.4, surface + 0.08);
+      addBox(1.5, 0.42, 0.12, 0, -0.3, -surface);
+    } else if (biomeId === 'industrial') {
+      // Tubi metallici e travi impalcatura
+      addBox(3.6, 0.14, 0.14, 0, 0.8, surface);
+      addBox(0.14, 3.2, 0.14, -1.8, -0.6, surface);
+      addBox(0.14, 3.2, 0.14, 1.8, -0.6, -surface);
+    } else if (biomeId === 'neon') {
+      // Insegne al neon e antenne
+      addBox(1.4, 0.22, 0.1, -0.6, 0.5, surface);
+      addBox(0.16, 1.2, 0.1, 2.0, 0.9, surface);
+      addBox(1.4, 0.22, 0.1, 0.6, -0.4, -surface);
+    } else {
+      // Pannelli solari / parabole
+      addBox(1.2, 0.65, 0.1, 0, 0.4, surface);
+      addBox(0.24, 0.8, 0.24, -1.9, 0.2, -surface);
+    }
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((g) => g.dispose());
+    this.decoGeoCache[biomeId] = merged;
+    return merged;
+  }
+
+  getTransitionPlaqueMat(meters) {
+    if (this.plaqueMatCache[meters]) return this.plaqueMatCache[meters];
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 48;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 128, 48);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 124, 44);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${meters} m`, 64, 25);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    const mat = new THREE.MeshBasicMaterial({ map: tex });
+    this.plaqueMatCache[meters] = mat;
+    return mat;
   }
 
   setQuality(q) {
@@ -105,11 +185,23 @@ export class TowerBuilder {
     const group = new THREE.Group();
     group.position.y = baseY + CHUNK_HEIGHT * 0.5;
 
-    const { pair, winMat } = this.getBiomeMaterials(biome);
+    const { pair, trimMat, winMat } = this.getBiomeMaterials(biome);
 
     const core = new THREE.Mesh(this.chunkGeo, pair);
     core.receiveShadow = true;
     group.add(core);
+
+    if (this.quality !== 'low') {
+      const deco = new THREE.Mesh(this.getBiomeDecoGeo(biome.id), trimMat);
+      group.add(deco);
+    }
+
+    // Targa di transizione bioma (40, 90, 150, 220...)
+    if (biome.startHeight > 0 && baseY <= biome.startHeight && baseY + CHUNK_HEIGHT > biome.startHeight) {
+      const plaque = new THREE.Mesh(this.plaqueGeo, this.getTransitionPlaqueMat(biome.startHeight));
+      plaque.position.set(0, -CHUNK_HEIGHT * 0.5 + 0.45, TOWER_HALF + 0.12);
+      group.add(plaque);
+    }
 
     // Pixelated windows on all 4 faces (2 rows x 2 cols per face) via InstancedMesh
     const winInstanced = new THREE.InstancedMesh(this.winGeo, winMat, 16);
