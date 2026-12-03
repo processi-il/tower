@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getPerimeterTransform, shortestSDiff } from './towerMath.js';
+import { createRadialGlowTexture } from './pixelTextures.js';
 
 const POOL_SIZE = 120;
 const RING_POOL_SIZE = 10;
@@ -82,12 +83,12 @@ export class ParticleManager {
     }
     this.nextStreakIdx = 0;
 
-    // Ombra a terra proiettata sulla piattaforma sottostante
-    this.groundShadowGeo = new THREE.CircleGeometry(0.38, 16);
+    // Ombra a terra morbida con gradiente radiale
+    this.groundShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
     this.groundShadowMat = new THREE.MeshBasicMaterial({
-      color: 0x090d16,
+      map: createRadialGlowTexture('rgba(0,0,0,0.8)', 'rgba(0,0,0,0)'),
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.6,
       depthWrite: false,
     });
     this.groundShadow = new THREE.Mesh(this.groundShadowGeo, this.groundShadowMat);
@@ -304,8 +305,8 @@ export class ParticleManager {
       const dy = Math.max(0, playerY - bestTop);
       const t = Math.max(0, 1 - dy / 9.0);
       this.groundShadow.position.set(tr.x, bestTop + 0.02, tr.z);
-      this.groundShadow.scale.setScalar(0.45 + 0.55 * t);
-      this.groundShadowMat.opacity = 0.48 * t;
+      this.groundShadow.scale.setScalar(0.5 + 0.55 * t);
+      this.groundShadowMat.opacity = 0.65 * t;
       this.groundShadow.visible = true;
     } else {
       this.groundShadow.visible = false;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
 import { getUpgradeLevel } from './economy.js';
 import { createVoxelChest } from './chestModel.js';
+import { createRadialGlowTexture } from './pixelTextures.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -72,6 +73,7 @@ export class CollectibleManager {
 
     this.powerGeo = new THREE.OctahedronGeometry(0.32, 0);
     this.powerRingGeo = new THREE.TorusGeometry(0.42, 0.04, 6, 16);
+    this.glowTex = createRadialGlowTexture('rgba(255,255,255,0.65)', 'rgba(255,255,255,0)');
     this.powerMats = {};
     for (const [key, info] of Object.entries(POWERUP_INFO)) {
       this.powerMats[key] = new THREE.MeshBasicMaterial({
@@ -202,7 +204,17 @@ export class CollectibleManager {
     const core = new THREE.Mesh(this.powerGeo, this.powerMats[type]);
     const ring = new THREE.Mesh(this.powerRingGeo, this.powerMats[type]);
     ring.rotation.x = Math.PI / 2;
-    group.add(core, ring);
+    const glowMat = new THREE.SpriteMaterial({
+      map: this.glowTex,
+      color: POWERUP_INFO[type].color,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+    });
+    const glow = new THREE.Sprite(glowMat);
+    glow.scale.setScalar(1.35);
+    group.add(core, ring, glow);
 
     const tr = getPerimeterTransform(s, 0.85);
     group.position.set(tr.x, y, tr.z);

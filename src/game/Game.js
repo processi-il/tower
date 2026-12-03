@@ -133,6 +133,7 @@ export class Game {
     this.ambientManager.setQuality(initialQuality);
     this.collectibleManager = new CollectibleManager(this.scene);
     this.playerRig = createVoxelPlayer();
+    this.playerRig.root.scale.setScalar(1.15);
     applySkinToRig(this.playerRig, saveManager.data.collection.equippedSkin);
     this.playerMesh = this.playerRig.root;
     this.scene.add(this.playerMesh);
@@ -1124,6 +1125,7 @@ export class Game {
     this.skyTopColor.lerp(this._tmpSkyTop, t);
     this.skyBottomColor.lerp(this._tmpSkyBottom, t);
     this.scene.fog.color.copy(this.skyBottomColor);
+    this.ambientManager.setSkyColors(this.skyTopColor, this.skyBottomColor);
 
     const topHex = this.skyTopColor.getHexString();
     const bottomHex = this.skyBottomColor.getHexString();

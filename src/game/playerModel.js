@@ -22,10 +22,32 @@ export function createVoxelPlayer() {
   const visorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
 
+  // Rim light finto (Fresnel) sul materiale principale
+  const addRimLight = (mat) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `
+        float rim = 1.0 - max(0.0, dot(normalize(vNormal), vec3(0.0, 0.0, 1.0)));
+        gl_FragColor.rgb += vec3(0.28, 0.36, 0.48) * pow(rim, 2.5) * 0.45;
+        #include <dithering_fragment>
+        `
+      );
+    };
+  };
+  addRimLight(jacketMat);
+  addRimLight(accentMat);
+
+  const outlineMat = new THREE.MeshBasicMaterial({ color: 0x090d16, side: THREE.BackSide });
+
   // Torso (crisp white climber jacket + yellow chest stripe)
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.34), jacketMat);
+  const torsoGeo = new THREE.BoxGeometry(0.28, 0.3, 0.34);
+  const torso = new THREE.Mesh(torsoGeo, jacketMat);
   torso.position.y = 0.43;
   torso.castShadow = true;
+  const torsoOutline = new THREE.Mesh(torsoGeo, outlineMat);
+  torsoOutline.scale.setScalar(1.06);
+  torso.add(torsoOutline);
   bodyPivot.add(torso);
 
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.35), accentMat);
@@ -33,9 +55,13 @@ export function createVoxelPlayer() {
   bodyPivot.add(stripe);
 
   // Small backpack on back (-X) for silhouette readability
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.24), accentMat);
+  const packGeo = new THREE.BoxGeometry(0.14, 0.24, 0.24);
+  const pack = new THREE.Mesh(packGeo, accentMat);
   pack.position.set(-0.19, 0.45, 0);
   pack.castShadow = true;
+  const packOutline = new THREE.Mesh(packGeo, outlineMat);
+  packOutline.scale.setScalar(1.06);
+  pack.add(packOutline);
   bodyPivot.add(pack);
 
   // Head + Beanie + Goggles/Eyes
@@ -43,15 +69,21 @@ export function createVoxelPlayer() {
   headGroup.position.set(0, 0.72, 0);
   bodyPivot.add(headGroup);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.27, 0.3), skinMat);
+  const headGeo = new THREE.BoxGeometry(0.3, 0.27, 0.3);
+  const head = new THREE.Mesh(headGeo, skinMat);
   head.castShadow = true;
+  const headOutline = new THREE.Mesh(headGeo, outlineMat);
+  headOutline.scale.setScalar(1.06);
+  head.add(headOutline);
   headGroup.add(head);
 
   // Dark visor / eyes facing +X
+  const eyes = [];
   for (const ez of [-0.065, 0.065]) {
     const eye = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.075, 0.055), visorMat);
     eye.position.set(0.15, 0.01, ez);
     headGroup.add(eye);
+    eyes.push(eye);
   }
 
   // Clean yellow/gold climber beanie
@@ -193,6 +225,8 @@ export function createVoxelPlayer() {
     root,
     bodyPivot,
     headGroup,
+    pack,
+    eyes,
     armL,
     armR,
     legL,
@@ -209,6 +243,7 @@ export function createVoxelPlayer() {
     wizardHat,
     materials: { jacketMat, accentMat, pantsMat, skinMat, visorMat, shoeMat },
     walkPhase: 0,
+    blinkTimer: 2.5,
   };
 }
 
@@ -216,6 +251,18 @@ export function animateVoxelPlayer(rig, { dt, speedRatio, grounded, vy, squash, 
   const sy = 1 + squash;
   const sxz = 1 / Math.sqrt(Math.max(0.55, sy));
   rig.bodyPivot.scale.set(sxz, sy, sxz);
+
+  if (rig.eyes && rig.eyes.length) {
+    rig.blinkTimer = (rig.blinkTimer ?? 2.5) - dt;
+    if (rig.blinkTimer <= -0.11) rig.blinkTimer = 2.8;
+    const eyeScaleY = rig.blinkTimer < 0 ? 0.12 : 1.0;
+    for (let i = 0; i < rig.eyes.length; i++) {
+      rig.eyes[i].scale.y = eyeScaleY;
+    }
+  }
+  if (rig.pack) {
+    rig.pack.rotation.z = grounded && speedRatio > 0.1 ? Math.sin(rig.walkPhase * 2) * 0.07 : 0;
+  }
 
   if (!grounded) {
     const airFactor = THREE.MathUtils.clamp(vy / 12, -1, 1);

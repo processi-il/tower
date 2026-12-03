@@ -75,6 +75,123 @@ export class AmbientManager {
     this.streakGeo = new THREE.BoxGeometry(1.4, 0.04, 0.04);
     this.streakMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.5 });
     this._tmpOrbColor = new THREE.Color();
+
+    // E3: Cielo a gradiente su sfera (1 draw call)
+    this.skyUniforms = {
+      uTopColor: { value: new THREE.Color('#1e3a5f') },
+      uBottomColor: { value: new THREE.Color('#e09f7d') },
+    };
+    this.skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(56, 16, 10),
+      new THREE.ShaderMaterial({
+        uniforms: this.skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        vertexShader: `
+          varying vec3 vLocalPos;
+          void main() {
+            vLocalPos = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTopColor;
+          uniform vec3 uBottomColor;
+          varying vec3 vLocalPos;
+          void main() {
+            float h = clamp((normalize(vLocalPos).y + 0.15) * 1.15, 0.0, 1.0);
+            gl_FragColor = vec4(mix(uBottomColor, uTopColor, h), 1.0);
+          }
+        `,
+      })
+    );
+    this.scene.add(this.skyDome);
+
+    // E3: Città sullo sfondo a 2 strati con parallasse (2 draw call)
+    const makeSkylineTex = (colorCss, litCss) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 256, 64);
+      let x = 0;
+      let i = 0;
+      while (x < 256) {
+        const w = 10 + ((i * 7) % 14);
+        const h = 18 + ((i * 13) % 40);
+        ctx.fillStyle = colorCss;
+        ctx.fillRect(x, 64 - h, w - 1, h);
+        ctx.fillStyle = litCss;
+        for (let wy = 64 - h + 4; wy < 60; wy += 6) {
+          for (let wx = x + 2; wx < x + w - 3; wx += 4) {
+            if ((wx + wy + i) % 3 === 0) ctx.fillRect(wx, wy, 2, 2);
+          }
+        }
+        x += w;
+        i++;
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.repeat.set(4, 1);
+      return tex;
+    };
+    this.cityNear = new THREE.Mesh(
+      new THREE.CylinderGeometry(36, 36, 16, 24, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: makeSkylineTex('rgba(15, 23, 42, 0.72)', 'rgba(250, 204, 21, 0.35)'),
+        transparent: true,
+        side: THREE.BackSide,
+        depthWrite: false,
+      })
+    );
+    this.cityFar = new THREE.Mesh(
+      new THREE.CylinderGeometry(45, 45, 22, 24, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: makeSkylineTex('rgba(30, 41, 59, 0.5)', 'rgba(56, 189, 248, 0.25)'),
+        transparent: true,
+        side: THREE.BackSide,
+        depthWrite: false,
+      })
+    );
+    this.scene.add(this.cityNear, this.cityFar);
+
+    // E3: Mare di nuvole sotto la torre ad alta quota
+    this.cloudSeaMat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.cloudSea = new THREE.Mesh(new THREE.RingGeometry(4.5, 42, 24), this.cloudSeaMat);
+    this.cloudSea.rotation.x = -Math.PI / 2;
+    this.scene.add(this.cloudSea);
+
+    // E3: Particelle ambientali per bioma (1 InstancedMesh, max 40)
+    this.envCount = 40;
+    this.envGeo = new THREE.BoxGeometry(0.08, 0.14, 0.08);
+    this.envMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 });
+    this.envInstanced = new THREE.InstancedMesh(this.envGeo, this.envMat, this.envCount);
+    this.envInstanced.frustumCulled = false;
+    this.envParticles = [];
+    this._envDummy = new THREE.Object3D();
+    for (let i = 0; i < this.envCount; i++) {
+      this.envParticles.push({
+        angle: Math.random() * Math.PI * 2,
+        radius: 5.0 + Math.random() * 6.5,
+        yOffset: (Math.random() - 0.5) * 16,
+        vy: -(0.6 + Math.random() * 1.4),
+        vx: (Math.random() - 0.5) * 0.25,
+      });
+    }
+    this.scene.add(this.envInstanced);
+  }
+
+  setSkyColors(topColor, bottomColor) {
+    this.skyUniforms.uTopColor.value.copy(topColor);
+    this.skyUniforms.uBottomColor.value.copy(bottomColor);
   }
 
   setQuality(q) {
@@ -178,6 +295,58 @@ export class AmbientManager {
   }
 
   update(dt, time, cameraY, currentBiomeId, windDir = 0) {
+    this.skyDome.position.y = cameraY;
+
+    const showCity = this.quality !== 'low' && cameraY < 160;
+    this.cityNear.visible = showCity;
+    this.cityFar.visible = showCity;
+    if (showCity) {
+      this.cityNear.position.y = Math.max(-4, cameraY * 0.65 - 6);
+      this.cityFar.position.y = Math.max(-6, cameraY * 0.45 - 8);
+    }
+
+    const seaTargetOp = cameraY > 140 ? Math.min(0.45, (cameraY - 140) / 80) : 0;
+    this.cloudSeaMat.opacity = THREE.MathUtils.lerp(this.cloudSeaMat.opacity, seaTargetOp, Math.min(1, dt * 2));
+    this.cloudSea.visible = this.cloudSeaMat.opacity > 0.02 && this.quality !== 'low';
+    if (this.cloudSea.visible) {
+      this.cloudSea.position.y = cameraY - 10.5;
+      this.cloudSea.rotation.z += dt * 0.02;
+    }
+
+    const showEnv = this.quality !== 'low';
+    this.envInstanced.visible = showEnv;
+    if (showEnv) {
+      const envColors = {
+        balconies: 0xfda4af,
+        awnings: 0xfde047,
+        industrial: 0xfb923c,
+        neon: 0x38bdf8,
+        stratosphere: 0xe0e7ff,
+        storm: 0x93c5fd,
+        volcano: 0xf97316,
+        garden: 0x86efac,
+      };
+      this.envMat.color.setHex(envColors[currentBiomeId] || 0xffffff);
+      const isRain = currentBiomeId === 'neon' || currentBiomeId === 'storm';
+      const fallMult = isRain ? 3.2 : 1.0;
+      for (let i = 0; i < this.envCount; i++) {
+        const ep = this.envParticles[i];
+        ep.yOffset += ep.vy * fallMult * dt;
+        ep.angle += (ep.vx + windDir * 0.25) * dt;
+        if (ep.yOffset < -9) ep.yOffset = 9;
+        if (ep.yOffset > 9) ep.yOffset = -9;
+        this._envDummy.position.set(
+          Math.sin(ep.angle) * ep.radius,
+          cameraY + ep.yOffset,
+          Math.cos(ep.angle) * ep.radius
+        );
+        this._envDummy.scale.set(1, isRain ? 2.4 : 1, 1);
+        this._envDummy.updateMatrix();
+        this.envInstanced.setMatrixAt(i, this._envDummy.matrix);
+      }
+      this.envInstanced.instanceMatrix.needsUpdate = true;
+    }
+
     // Starfield tracks camera height & fades in above 110m
     this.stars.position.y = cameraY;
     this.stars.rotation.y += dt * 0.015;
