@@ -11,12 +11,17 @@ Gioco platform 3D infinito (Three.js + Vite) in cui il giocatore sale lungo il p
 ## Struttura dei file
 
 - `index.html`: layout guscio mobile (`#game-shell`), caricamento, HUD, Home trasparente, Pausa, Fine partita, Bottom sheet modali, Checkpoint circolare e controlli touch.
-- `src/main.js`: bootstrap app, caricamento dinamico (`import()`) per `modals.js`, `share.js`, `leaderboard.js`, `debugPanel.js`, adattamento qualità (ignora i primi 8 s), flusso primo avvio e PWA.
+- `src/main.js`: bootstrap app, caricamento dinamico (`import()`) per `modals.js`, `chestOpener.js`, `share.js`, `leaderboard.js`, `debugPanel.js`, adattamento qualità (ignora i primi 8 s), flusso primo avvio e PWA.
 - `src/style.css`: token CSS (`:root`), font locale `Lilita One` (`public/fonts/LilitaOne-Regular.woff2`), bottoni primari con bordo inferiore scuro, bottom sheet, safe area (`env(safe-area-inset-*)`), `overflow: clip` su `#game-shell`.
 - `src/ui/icons.js`: set di icone SVG in linea con tratto arrotondato.
-- `src/ui/modals.js`: bottom sheet per Armadio (griglia 3 colonne + anteprime 3D statiche in cache), Negozio, Missioni, Record e Impostazioni.
+- `src/ui/modals.js`: bottom sheet per Armadio (colonna + griglia 3 colonne, sagome per skin dei bauli, un solo renderer secondario condiviso per miniature e anteprima), Dettaglio baule, Negozio, Missioni, Record e Impostazioni.
+- `src/ui/chestOpener.js`: animazione 3D di apertura bauli sul renderer principale (`game.customSceneOverride`) con arrivo, carica a tocchi, esplosione, carte premio e riepilogo.
 - `src/ui/tutorial.js`: tutorial in partita (max 5 parole, chiusura automatica all'azione).
-- `src/game/Game.js`: loop con fisica fissa a 120 Hz (`FIXED_DT = 1/120`), camera a molla smorzata, precompilazione shader (`renderer.compile`), linea del record sulla torre e cache DOM HUD.
+- `src/game/Game.js`: loop con fisica fissa a 120 Hz (`FIXED_DT = 1/120`), camera a molla smorzata, precompilazione shader (`renderer.compile`), gestione `webglcontextlost`/`webglcontextrestored`, linea del record sulla torre e cache DOM HUD.
+- `src/game/chests.js`: configurazione bauli (`CHEST_TYPES`: Legno 60 m, Argento 150 m, Oro 350 m, Cristallo 700 m), fonti (giornaliero, soglie altezza, baule raro sulla torre, traguardi oro, sfida del giorno), sblocco a metri, coda max 4, garanzia anti-sfortuna (dopo 5 bauli senza nuovi oggetti) e generatore deterministico a seed (`mulberry32`).
+- `src/game/chestModel.js`: modello voxel 3D del baule per rarità con coperchio incernierato.
+- `src/game/save.js`: persistenza `tower_save_v1` con **schema v2** (campo `chests` con `slots`, `queue`, `chestsSinceNewItem`, `milestonesClaimed`, `opened`, `pendingBoosts`) e migrazione automatica dalla v1.
+- `src/game/skins.js` e `src/game/playerModel.js`: rarità e provenienza per skin/scie/effetti + 5 skin esclusive dei bauli (`explorer`, `knight`, `chimney`, `wizard`, `golem`) con relativi accessori voxel.
 - `src/game/platforms.js`: generazione procedurale con seed (`mulberry32`), geometrie unite (`mergeGeometries`) in cache e materiali per fascia qualità.
 - `src/game/collectibles.js`: monete su `InstancedMesh` (pool 72), potenziamenti e bandierine checkpoint.
 - `src/game/hazards.js`: barricate, pericoli in caduta e raffiche di vento.
@@ -54,6 +59,8 @@ Gioco platform 3D infinito (Three.js + Vite) in cui il giocatore sale lungo il p
   - Nessun `backdrop-filter: blur` sugli elementi visibili durante la partita.
   - DOM aggiornato solo quando il valore effettivamente cambia (`hudCache`).
   - Menu/pausa renderizzati a ~30 FPS; loop e `AudioContext` fermati quando la pagina è nascosta.
+  - **Un solo renderer secondario**: miniature e anteprima Armadio condividono un unico `WebGLRenderer` offscreen in `modals.js`; l'apertura bauli usa il renderer principale (`customSceneOverride`).
+  - `three` separato in chunk dedicato in `vite.config.js` (`manualChunks`).
 
 ## Regola importante
 
