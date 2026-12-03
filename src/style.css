@@ -950,8 +950,16 @@ body {
 }
 
 .choice-anim {
-  font-size: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
   animation: hand-bob 1.2s ease-in-out infinite;
+}
+
+.choice-anim svg {
+  width: 32px;
+  height: 32px;
 }
 
 .control-choice-card strong {
@@ -1594,8 +1602,16 @@ body {
 }
 
 .tutorial-hand {
-  font-size: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
   animation: hand-bob 1s ease-in-out infinite;
+}
+
+.tutorial-hand svg {
+  width: 20px;
+  height: 20px;
 }
 
 @keyframes hand-bob {

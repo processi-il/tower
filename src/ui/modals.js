@@ -219,9 +219,9 @@ export class ModalManager {
         <canvas id="wardrobe-preview-canvas" width="120" height="120"></canvas>
         <div class="wardrobe-hero-info">
           <strong>${selSkin.name}</strong>
-          <small>${selUnlocked ? (selEquipped ? 'Indossato ora' : 'Pronto da indossare') : selSkin.unlockText}</small>
+          <small>${selUnlocked ? (selEquipped ? 'Indossato ora' : 'Pronto da indossare') : selSkin.cost > 0 ? `${selSkin.cost} ${icon('coin')}` : selSkin.unlockText}</small>
           <button id="hero-skin-action" class="mini-btn ${selEquipped ? '' : 'primary'}" ${selEquipped ? 'disabled' : ''}>
-            ${selEquipped ? `${icon('check')} Indossato` : selUnlocked ? 'Indossa' : `Sblocca — ${selSkin.cost}`}
+            ${selEquipped ? `${icon('check')} Indossato` : selUnlocked ? 'Indossa' : `Sblocca — ${selSkin.cost} ${icon('coin')}`}
           </button>
         </div>
       </div>`
