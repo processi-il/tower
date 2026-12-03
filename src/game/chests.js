@@ -298,31 +298,6 @@ export function generateChestLoot({
   };
 }
 
-const INFINITE_CHESTS_TEST = true;
-const INFINITE_TEST_ORDER = ['legno', 'argento', 'oro', 'cristallo'];
-
-function fillInfiniteTestSlots(ch) {
-  if (!INFINITE_CHESTS_TEST) return;
-  for (let i = 0; i < 4; i++) {
-    if (!ch.slots[i]) {
-      const type = INFINITE_TEST_ORDER[i];
-      ch.slots[i] = {
-        id: ch.nextId++,
-        type,
-        unlockedMeters: CHEST_TYPES[type].meters,
-        unlocking: false,
-        obtainedAt: Date.now(),
-      };
-    } else {
-      const cfg = CHEST_TYPES[ch.slots[i].type];
-      if (cfg && ch.slots[i].unlockedMeters < cfg.meters) {
-        ch.slots[i].unlockedMeters = cfg.meters;
-        ch.slots[i].unlocking = false;
-      }
-    }
-  }
-}
-
 export function ensureChestState() {
   const d = saveManager.data;
   if (!d.chests) {
@@ -341,7 +316,6 @@ export function ensureChestState() {
   }
   if (!Array.isArray(d.chests.queue)) d.chests.queue = [];
   if (!d.chests.pendingBoosts) d.chests.pendingBoosts = { shield: 0, magnet: 0 };
-  fillInfiniteTestSlots(d.chests);
   return d.chests;
 }
 

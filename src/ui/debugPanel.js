@@ -3,6 +3,7 @@ import { awardChest, ensureChestState, CHEST_TYPES } from '../game/chests.js';
 import { saveManager } from '../game/save.js';
 
 export function initDebugPanel(game) {
+  if (!import.meta.env.DEV) return null;
   const params = new URLSearchParams(window.location.search);
   if (params.get('debug') !== '1') return null;
 
@@ -31,6 +32,7 @@ export function initDebugPanel(game) {
     </div>
     <div class="dbg-actions">
       <button id="dbg-chest-complete">Completa sblocco</button>
+      <button id="dbg-chest-fill">Riempi slot con bauli pronti</button>
       <button id="dbg-chest-reset">Azzera bauli</button>
     </div>
   `;
@@ -74,6 +76,25 @@ export function initDebugPanel(game) {
       game.onReturnHome?.();
       game.onShowToast?.('Debug: sblocco baule completato');
     }
+  });
+
+  panel.querySelector('#dbg-chest-fill')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const ch = ensureChestState();
+    const order = ['legno', 'argento', 'oro', 'cristallo'];
+    for (let i = 0; i < 4; i++) {
+      const type = order[i];
+      ch.slots[i] = {
+        id: ch.nextId++,
+        type,
+        unlockedMeters: CHEST_TYPES[type].meters,
+        unlocking: false,
+        obtainedAt: Date.now(),
+      };
+    }
+    saveManager.save();
+    game.onReturnHome?.();
+    game.onShowToast?.('Debug: 4 bauli pronti negli slot');
   });
 
   panel.querySelector('#dbg-chest-reset')?.addEventListener('click', (e) => {

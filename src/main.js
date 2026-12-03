@@ -593,7 +593,7 @@ setTimeout(() => {
 
 // Debug panel (?debug=1) + monitor qualità automatica + tutorial tick
 let debugPanel = null;
-if (new URLSearchParams(window.location.search).get('debug') === '1') {
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('debug') === '1') {
   import('./ui/debugPanel.js').then(({ initDebugPanel }) => {
     debugPanel = initDebugPanel(game);
   });
