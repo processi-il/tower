@@ -95,16 +95,20 @@ export class Game {
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.contextLost = true;
-      if (this.state === 'playing') {
-        this.pauseGame();
+      if (this.state === 'playing' || this.state === 'countdown') {
+        this.pause();
       }
       this.contextLostOverlay?.classList.remove('hidden');
     });
     canvas.addEventListener('webglcontextrestored', () => {
       this.contextLost = false;
+      if (this.dirLight?.shadow?.map) {
+        this.dirLight.shadow.map.dispose();
+        this.dirLight.shadow.map = null;
+      }
       this.renderer.shadowMap.needsUpdate = true;
       this.renderer.compile(this.scene, this.camera);
-      this.applyBiomeVisuals(this.maxHeight, true);
+      this.applyBiomeVisuals(Math.max(0, Math.floor(this.player?.y || 0)), 1);
       this.updateCamera(0.016, true);
       this.contextLostOverlay?.classList.add('hidden');
     });
