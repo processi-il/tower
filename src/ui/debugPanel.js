@@ -8,8 +8,11 @@ export function initDebugPanel(game) {
   panel.id = 'debug-panel';
   panel.innerHTML = `
     <div class="dbg-title">DEBUG (?debug=1)</div>
-    <div id="dbg-stats" class="dbg-stats">FPS: -- | Obj: --</div>
-    <div id="dbg-mem" class="dbg-stats">Geo: -- | Tex: -- | Seed: --</div>
+    <div id="dbg-stats" class="dbg-stats">FPS: -- | 1%: -- | -- ms</div>
+    <div id="dbg-draw" class="dbg-stats">Draw: -- | Tri: -- | Obj: --</div>
+    <div id="dbg-mem" class="dbg-stats">Geo: -- | Tex: -- | Prog: --</div>
+    <div id="dbg-cam" class="dbg-stats">Cam: -- °/s (max 3s: --)</div>
+    <canvas id="dbg-cam-chart" width="120" height="40" style="display:block;margin-top:4px;background:rgba(0,0,0,0.45);border-radius:4px;"></canvas>
     <div class="dbg-actions">
       <button data-pw="magnet">🧲</button>
       <button data-pw="shield">🛡️</button>
@@ -36,26 +39,144 @@ export function initDebugPanel(game) {
   });
 
   const statsEl = panel.querySelector('#dbg-stats');
+  const drawEl = panel.querySelector('#dbg-draw');
   const memEl = panel.querySelector('#dbg-mem');
+  const camEl = panel.querySelector('#dbg-cam');
+  const chartCanvas = panel.querySelector('#dbg-cam-chart');
+  const chartCtx = chartCanvas?.getContext('2d');
 
-  let frames = 0;
+  let lastFrameTime = performance.now();
   let lastCheck = performance.now();
+  let lastObjCountTime = 0;
+  let deepObjCount = 0;
+  const frameSamples = []; // { t, dtMs }
+  const camSamples = []; // { t, deg }
+  let warnedScroll = false;
+
+  const debugSnapshot = {
+    fpsAvg: 0,
+    fps1Pct: 0,
+    frameMs: 0,
+    drawCalls: 0,
+    triangles: 0,
+    geometries: 0,
+    textures: 0,
+    programs: 0,
+    deepObjects: 0,
+    camDeg: 0,
+    camMax3s: 0,
+  };
+  window.__TOWER_DEBUG__ = debugSnapshot;
 
   return {
     tick(now) {
-      frames += 1;
+      const dtMs = Math.max(0.1, now - lastFrameTime);
+      lastFrameTime = now;
+      frameSamples.push({ t: now, dtMs });
+      while (frameSamples.length > 0 && now - frameSamples[0].t > 5000) {
+        frameSamples.shift();
+      }
+
+      const deg = game.cameraAngVelDeg || 0;
+      camSamples.push({ t: now, deg });
+      while (camSamples.length > 0 && now - camSamples[0].t > 3000) {
+        camSamples.shift();
+      }
+
+      if (now - lastObjCountTime >= 2000) {
+        lastObjCountTime = now;
+        let count = 0;
+        game.scene.traverse(() => {
+          count += 1;
+        });
+        deepObjCount = count;
+      }
+
       const elapsed = now - lastCheck;
       if (elapsed >= 500) {
-        const fps = Math.round((frames * 1000) / elapsed);
-        frames = 0;
         lastCheck = now;
+        let totalMs = 0;
+        const dts = [];
+        for (let i = 0; i < frameSamples.length; i++) {
+          const v = frameSamples[i].dtMs;
+          totalMs += v;
+          dts.push(v);
+        }
+        const avgMs = dts.length ? totalMs / dts.length : 16.6;
+        const fpsAvg = Math.round(1000 / avgMs);
+        dts.sort((a, b) => b - a);
+        const topCount = Math.max(1, Math.ceil(dts.length * 0.01));
+        let slowSum = 0;
+        for (let i = 0; i < topCount; i++) slowSum += dts[i];
+        const fps1Pct = Math.round(1000 / (slowSum / topCount));
+
         const { geometries, textures } = game.renderer.info.memory;
-        const { calls } = game.renderer.info.render;
+        const { calls, triangles } = game.renderer.info.render;
+        const programs = game.renderer.info.programs ? game.renderer.info.programs.length : 0;
+
+        const shell = document.querySelector('#game-shell');
+        if (shell && shell.scrollWidth > shell.clientWidth && !warnedScroll) {
+          warnedScroll = true;
+          console.warn(
+            `[DEBUG] #game-shell overflow orizzontale: scrollWidth=${shell.scrollWidth} > clientWidth=${shell.clientWidth}`
+          );
+        } else if (shell && shell.scrollWidth <= shell.clientWidth) {
+          warnedScroll = false;
+        }
         if (statsEl) {
-          statsEl.textContent = `FPS: ${fps} | Obj: ${game.scene.children.length} | Draw: ${calls}`;
+          statsEl.textContent = `FPS: ${fpsAvg} | 1%: ${fps1Pct} | ${avgMs.toFixed(1)} ms`;
+        }
+        if (drawEl) {
+          drawEl.textContent = `Draw: ${calls} | Tri: ${triangles} | Obj: ${deepObjCount}`;
         }
         if (memEl) {
-          memEl.textContent = `Geo: ${geometries} | Tex: ${textures} | Seed: ${game.platformManager.seed}`;
+          memEl.textContent = `Geo: ${geometries} | Tex: ${textures} | Prog: ${programs}`;
+        }
+        let maxDeg = 0;
+        for (let i = 0; i < camSamples.length; i++) {
+          if (camSamples[i].deg > maxDeg) maxDeg = camSamples[i].deg;
+        }
+        if (camEl) {
+          camEl.textContent = `Cam: ${Math.round(deg)} °/s (max 3s: ${Math.round(maxDeg)})`;
+        }
+
+        debugSnapshot.fpsAvg = fpsAvg;
+        debugSnapshot.fps1Pct = fps1Pct;
+        debugSnapshot.frameMs = Number(avgMs.toFixed(2));
+        debugSnapshot.drawCalls = calls;
+        debugSnapshot.triangles = triangles;
+        debugSnapshot.geometries = geometries;
+        debugSnapshot.textures = textures;
+        debugSnapshot.programs = programs;
+        debugSnapshot.deepObjects = deepObjCount;
+        debugSnapshot.camDeg = Math.round(deg);
+        debugSnapshot.camMax3s = Math.round(maxDeg);
+        if (chartCtx && chartCanvas) {
+          const w = chartCanvas.width;
+          const h = chartCanvas.height;
+          chartCtx.clearRect(0, 0, w, h);
+          // Linea soglia 150 °/s
+          const limitY = h - (150 / 200) * h;
+          chartCtx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
+          chartCtx.lineWidth = 1;
+          chartCtx.beginPath();
+          chartCtx.moveTo(0, limitY);
+          chartCtx.lineTo(w, limitY);
+          chartCtx.stroke();
+
+          if (camSamples.length > 1) {
+            chartCtx.strokeStyle = '#38bdf8';
+            chartCtx.lineWidth = 1.5;
+            chartCtx.beginPath();
+            const n = camSamples.length;
+            for (let i = 0; i < n; i++) {
+              const x = (i / (n - 1)) * w;
+              const y = h - Math.min(1, camSamples[i].deg / 200) * h;
+              if (i === 0) chartCtx.moveTo(x, y);
+              else chartCtx.lineTo(x, y);
+            }
+            chartCtx.stroke();
+          }
         }
       }
     },
