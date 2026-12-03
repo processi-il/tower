@@ -82,6 +82,80 @@ export function createVoxelPlayer() {
   visorBar.visible = false;
   headGroup.add(visorBar);
 
+  // Accessori esclusivi per skin dei bauli
+  const explorerHat = new THREE.Group();
+  const expMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 });
+  const expBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.04, 12), expMat);
+  expBrim.position.y = 0.14;
+  const expCrown = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.24), expMat);
+  expCrown.position.y = 0.21;
+  explorerHat.add(expBrim, expCrown);
+  explorerHat.visible = false;
+  headGroup.add(explorerHat);
+
+  const knightHelm = new THREE.Group();
+  const helmMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.35 });
+  const helmTop = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.34), helmMat);
+  helmTop.position.y = 0.11;
+  const helmCrest = new THREE.Mesh(
+    new THREE.BoxGeometry(0.26, 0.1, 0.07),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 })
+  );
+  helmCrest.position.set(-0.02, 0.23, 0);
+  knightHelm.add(helmTop, helmCrest);
+  knightHelm.visible = false;
+  headGroup.add(knightHelm);
+
+  const cape = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.36, 0.32),
+    new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 })
+  );
+  cape.position.set(-0.2, 0.36, 0);
+  cape.rotation.z = -0.18;
+  cape.visible = false;
+  bodyPivot.add(cape);
+
+  const topHat = new THREE.Group();
+  const topHatMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.65 });
+  const thBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 12), topHatMat);
+  thBrim.position.y = 0.15;
+  const thBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.24, 10), topHatMat);
+  thBody.position.y = 0.28;
+  topHat.add(thBrim, thBody);
+  topHat.visible = false;
+  headGroup.add(topHat);
+
+  const scarf = new THREE.Group();
+  const scarfMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
+  const scarfRing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.32), scarfMat);
+  scarfRing.position.set(0, 0.58, 0);
+  const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.1), scarfMat);
+  scarfTail.position.set(-0.18, 0.47, 0.1);
+  scarfTail.rotation.z = -0.25;
+  scarf.add(scarfRing, scarfTail);
+  scarf.visible = false;
+  bodyPivot.add(scarf);
+
+  const wizardHat = new THREE.Group();
+  const wizMat = new THREE.MeshStandardMaterial({
+    color: 0x6d28d9,
+    emissive: 0x4c1d95,
+    emissiveIntensity: 0.25,
+    roughness: 0.55,
+  });
+  const wizBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 12), wizMat);
+  wizBrim.position.y = 0.14;
+  const wizCone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.38, 10), wizMat);
+  wizCone.position.y = 0.33;
+  const wizBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.19, 0.05, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.3 })
+  );
+  wizBand.position.y = 0.18;
+  wizardHat.add(wizBrim, wizCone, wizBand);
+  wizardHat.visible = false;
+  headGroup.add(wizardHat);
+
   // Articulated Arms (pivoted at shoulders y = 0.54)
   const makeArm = (zOffset) => {
     const pivot = new THREE.Group();
@@ -127,6 +201,12 @@ export function createVoxelPlayer() {
     crown,
     chefHat,
     visorBar,
+    explorerHat,
+    knightHelm,
+    cape,
+    topHat,
+    scarf,
+    wizardHat,
     materials: { jacketMat, accentMat, pantsMat, skinMat, visorMat, shoeMat },
     walkPhase: 0,
   };

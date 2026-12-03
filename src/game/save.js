@@ -1,7 +1,7 @@
 // Persistenza centralizzata con versione schema e migrazione automatica
 
 const SAVE_KEY = 'tower_save_v1';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 function estimateDefaultQuality() {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'high';
@@ -92,6 +92,17 @@ function defaultSaveData() {
       noHitBestMeters: 0,
       visitedBiomes: [],
       biomeBest: {},
+      chestsItemsFound: 0,
+      chestsCoinsEarned: 0,
+    },
+    chests: {
+      slots: [null, null, null, null], // { id, type, unlockedMeters, unlocking: bool, obtainedAt }
+      queue: [], // max 4
+      chestsSinceNewItem: 0,
+      milestonesClaimed: { normal: [], onethumb: [] },
+      opened: { legno: 0, argento: 0, oro: 0, cristallo: 0 },
+      nextId: 1,
+      pendingBoosts: { shield: 0, magnet: 0 },
     },
     leaderboard: {
       classic: [],
@@ -156,19 +167,35 @@ class SaveManager {
 
   load() {
     const base = defaultSaveData();
+    let needsPersist = false;
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const prevVersion = parsed?.version || 1;
         mergeDeep(base, parsed);
+        if (prevVersion < SCHEMA_VERSION) {
+          needsPersist = true;
+        }
       } else {
         migrateLegacyKeys(base);
-        this.saveRaw(base);
+        needsPersist = true;
       }
     } catch {
       migrateLegacyKeys(base);
+      needsPersist = true;
+    }
+    if (!Array.isArray(base.chests?.slots) || base.chests.slots.length !== 4) {
+      const fixed = [null, null, null, null];
+      if (Array.isArray(base.chests?.slots)) {
+        for (let i = 0; i < 4; i++) fixed[i] = base.chests.slots[i] || null;
+      }
+      base.chests.slots = fixed;
     }
     base.version = SCHEMA_VERSION;
+    if (needsPersist) {
+      this.saveRaw(base);
+    }
     return base;
   }
 
