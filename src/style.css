@@ -2090,3 +2090,222 @@ body {
   flex-direction: column;
   gap: 8px;
 }
+
+/* Slot bauli sulla Home */
+.home-chests-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto 6px;
+  padding: 0 8px;
+}
+
+.chest-slot {
+  flex: 1;
+  min-width: 0;
+  height: 68px;
+  padding: 5px 4px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.chest-slot.empty {
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.35);
+  color: rgba(148, 163, 184, 0.45);
+  font-size: 16px;
+  cursor: default;
+}
+
+.chest-slot.ready {
+  border-color: var(--gold);
+  background: rgba(250, 204, 21, 0.14);
+  animation: pulse-soft 1.1s ease-in-out infinite;
+}
+
+.chest-slot-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.chest-slot-ico svg {
+  width: 20px;
+  height: 20px;
+}
+
+.chest-slot-name {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.chest-slot small {
+  font-size: 10px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chest-slot small svg {
+  width: 10px;
+  height: 10px;
+}
+
+.chest-slot-bar {
+  width: 82%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.chest-slot-bar > div {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.chest-slot-ready {
+  font-family: var(--font-display);
+  font-size: 10px;
+  color: var(--gold);
+}
+
+.chest-queue-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+/* Dettaglio baule (bottom sheet) */
+.chest-detail-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-elevated);
+  margin-bottom: 12px;
+}
+
+.chest-detail-thumb {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.chest-detail-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chest-detail-info p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.chest-probs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chest-prob-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.chest-detail-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 0 0 12px;
+}
+
+.chest-detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Barra baule a fine partita */
+.final-chest-box {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border-subtle);
+}
+
+.final-chest-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+
+.final-chest-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.final-chest-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #facc15);
+  transition: width 600ms var(--ease-ui);
+}
+
+/* Sagoma scura skin esclusive dei bauli nell'Armadio */
+.skin-thumb-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skin-thumb.silhouette,
+#wardrobe-preview-canvas.silhouette {
+  filter: brightness(0) contrast(1.2);
+  opacity: 0.72;
+}
+
+.skin-qmark {
+  position: absolute;
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--gold);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}

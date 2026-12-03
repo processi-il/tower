@@ -21,10 +21,20 @@ import {
   ACHIEVEMENT_DEFS,
   getAchievementProgress,
 } from '../game/missions.js';
+import {
+  CHEST_TYPES,
+  RARITY_META,
+  ensureChestState,
+  isChestReady,
+  getInstantOpenCost,
+  startUnlockChest,
+} from '../game/chests.js';
+import { createVoxelChest } from '../game/chestModel.js';
 import { getLocalLeaderboard } from './leaderboard.js';
 import { icon } from './icons.js';
 
 const skinThumbCache = {};
+const chestThumbCache = {};
 let sharedOffscreenRenderer = null;
 let sharedThumbCtx = null;
 
@@ -74,12 +84,42 @@ function getSkinThumb(skinId) {
   }
 }
 
+export function getChestThumb(type) {
+  if (chestThumbCache[type]) return chestThumbCache[type];
+  try {
+    const renderer = getSharedOffscreenRenderer();
+    renderer.setPixelRatio(1);
+    renderer.setSize(96, 96, false);
+    const scene = new THREE.Scene();
+    const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 20);
+    cam.position.set(0.65, 0.95, 1.95);
+    cam.lookAt(0, 0.25, 0);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.2));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.05);
+    dir.position.set(2, 3, 2);
+    scene.add(dir);
+    const model = createVoxelChest(type, 1.0);
+    scene.add(model.root);
+    renderer.render(scene, cam);
+    const url = renderer.domElement.toDataURL('image/png');
+    model.root.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+    chestThumbCache[type] = url;
+    return url;
+  } catch {
+    return '';
+  }
+}
+
 export class ModalManager {
-  constructor(game, onStartDaily, onReplayTutorial, onSyncMenu) {
+  constructor(game, onStartDaily, onReplayTutorial, onSyncMenu, onOpenChest) {
     this.game = game;
     this.onStartDaily = onStartDaily;
     this.onReplayTutorial = onReplayTutorial;
     this.onSyncMenu = onSyncMenu;
+    this.onOpenChest = onOpenChest;
 
     this.overlay = document.getElementById('modal-overlay');
     this.sheet = document.getElementById('modal-sheet');
@@ -139,6 +179,8 @@ export class ModalManager {
       this.renderProgress(subTab || 'achievements');
     } else if (type === 'settings') {
       this.renderSettings();
+    } else if (type === 'chest') {
+      this.renderChestDetail(Number(subTab || 0));
     }
   }
 
@@ -211,17 +253,27 @@ export class ModalManager {
     const selSkin = SKINS.find((s) => s.id === this.selectedSkinId) || SKINS[0];
     const selUnlocked = col.unlockedSkins.includes(selSkin.id);
     const selEquipped = col.equippedSkin === selSkin.id;
+    const selChestOnly = selSkin.source === 'baule';
+
+    const heroBtnLabel = selEquipped
+      ? `${icon('check')} Indossato`
+      : selUnlocked
+        ? 'Indossa'
+        : selChestOnly
+          ? `${icon('lock')} Solo nei bauli`
+          : `Sblocca — ${selSkin.cost} ${icon('coin')}`;
+    const heroBtnDisabled = selEquipped || (!selUnlocked && selChestOnly);
 
     const heroHtml =
       tab === 'skins'
         ? `
       <div class="wardrobe-hero">
-        <canvas id="wardrobe-preview-canvas" width="120" height="120"></canvas>
+        <canvas id="wardrobe-preview-canvas" width="120" height="120" class="${!selUnlocked && selChestOnly ? 'silhouette' : ''}"></canvas>
         <div class="wardrobe-hero-info">
-          <strong>${selSkin.name}</strong>
-          <small>${selUnlocked ? (selEquipped ? 'Indossato ora' : 'Pronto da indossare') : selSkin.cost > 0 ? `${selSkin.cost} ${icon('coin')}` : selSkin.unlockText}</small>
-          <button id="hero-skin-action" class="mini-btn ${selEquipped ? '' : 'primary'}" ${selEquipped ? 'disabled' : ''}>
-            ${selEquipped ? `${icon('check')} Indossato` : selUnlocked ? 'Indossa' : `Sblocca — ${selSkin.cost} ${icon('coin')}`}
+          <strong>${!selUnlocked && selChestOnly ? '???' : selSkin.name}</strong>
+          <small>${selUnlocked ? (selEquipped ? 'Indossato ora' : 'Pronto da indossare') : selChestOnly ? selSkin.unlockText : `${selSkin.cost} ${icon('coin')}`}</small>
+          <button id="hero-skin-action" class="mini-btn ${heroBtnDisabled ? '' : 'primary'}" ${heroBtnDisabled ? 'disabled' : ''}>
+            ${heroBtnLabel}
           </button>
         </div>
       </div>`
@@ -264,16 +316,23 @@ export class ModalManager {
         const unlocked = col.unlockedSkins.includes(s.id);
         const equipped = col.equippedSkin === s.id;
         const selected = this.selectedSkinId === s.id;
+        const chestOnlyLocked = !unlocked && s.source === 'baule';
         const thumb = getSkinThumb(s.id);
         const statusHtml = equipped
           ? `<span class="skin-card-status ok">${icon('check')} Indossato</span>`
           : unlocked
             ? `<span class="skin-card-status ok">Sbloccato</span>`
-            : `<span class="skin-card-status">${s.cost > 0 ? `${icon('coin')} ${s.cost}` : `${icon('lock')} Bloccato`}</span>`;
+            : chestOnlyLocked
+              ? `<span class="skin-card-status">${icon('lock')} Baule</span>`
+              : `<span class="skin-card-status">${s.cost > 0 ? `${icon('coin')} ${s.cost}` : `${icon('lock')} Bloccato`}</span>`;
         return `
           <button class="skin-card ${equipped ? 'equipped' : ''} ${selected ? 'selected' : ''}" data-id="${s.id}" type="button">
-            ${thumb ? `<img class="skin-thumb" src="${thumb}" alt="${s.name}" />` : ''}
-            <strong>${s.name}</strong>
+            ${
+              thumb
+                ? `<div class="skin-thumb-wrap"><img class="skin-thumb ${chestOnlyLocked ? 'silhouette' : ''}" src="${thumb}" alt="${chestOnlyLocked ? 'Skin segreta' : s.name}" />${chestOnlyLocked ? '<span class="skin-qmark">?</span>' : ''}</div>`
+                : ''
+            }
+            <strong>${chestOnlyLocked ? '???' : s.name}</strong>
             ${statusHtml}
           </button>
         `;
@@ -377,7 +436,7 @@ export class ModalManager {
           <small>Serie ${mData.streak || 0}/7 gg • Nuove tra ${getTimeUntilMidnightText()}</small>
         </div>
         <button id="claim-chest-btn" class="mini-btn ${chestReady ? 'primary' : ''}" ${chestReady ? '' : 'disabled'}>
-          ${chestClaimed ? 'Aperto' : chestReady ? 'Apri +120' : `${mData.chestProgress}/3`}
+          ${chestClaimed ? 'Aperto' : chestReady ? 'Ritira Baule' : `${mData.chestProgress}/3`}
         </button>
       </div>
       <div class="item-list" style="margin-bottom:10px;">
@@ -410,10 +469,16 @@ export class ModalManager {
     `;
 
     this.bodyEl.querySelector('#claim-chest-btn')?.addEventListener('click', () => {
-      if (claimDailyChest()) {
+      const res = claimDailyChest();
+      if (res) {
         sound.newRecord();
         this.game.vibrate?.(20);
         this.renderMissions();
+        if (res.chestRes?.status === 'converted') {
+          this.game.onShowToast?.(`Slot pieni: baule convertito in ${res.chestRes.coins} monete`);
+        } else if (res.chestRes) {
+          this.game.onShowToast?.(`${res.chestRes.name} ottenuto!`);
+        }
       }
     });
 
@@ -488,6 +553,9 @@ export class ModalManager {
         <div class="item-row"><span>Combo massima</span><strong>×${Math.max(1, st.maxCombo)}</strong></div>
         <div class="item-row"><span>Atterraggi perfetti</span><strong>${perfPct}%</strong></div>
         <div class="item-row"><span>Biomi visitati</span><strong>${(st.visitedBiomes || []).length}</strong></div>
+        <div class="item-row"><span>Bauli aperti (Legno / Arg / Oro / Cris)</span><strong>${saveManager.data.chests?.opened?.legno || 0} / ${saveManager.data.chests?.opened?.argento || 0} / ${saveManager.data.chests?.opened?.oro || 0} / ${saveManager.data.chests?.opened?.cristallo || 0}</strong></div>
+        <div class="item-row"><span>Oggetti trovati nei bauli</span><strong>${st.chestsItemsFound || 0}</strong></div>
+        <div class="item-row"><span>Monete dai bauli</span><strong>${st.chestsCoinsEarned || 0}</strong></div>
       `;
     } else if (tab === 'leaderboard') {
       const modeKey = this.game.getActiveBestKey();
@@ -645,6 +713,83 @@ export class ModalManager {
     });
     this.bodyEl.querySelector('#set-stats')?.addEventListener('click', () => {
       this.renderProgress('stats');
+    });
+  }
+
+  renderChestDetail(slotIndex) {
+    this.stopPreview();
+    const ch = ensureChestState();
+    const slot = ch.slots[slotIndex];
+    if (!slot) {
+      this.close();
+      return;
+    }
+    const cfg = CHEST_TYPES[slot.type] || CHEST_TYPES.legno;
+    const rar = RARITY_META[cfg.rarity] || RARITY_META.comune;
+    const ready = isChestReady(slot);
+    const remaining = Math.max(0, cfg.meters - slot.unlockedMeters);
+    const instantCost = getInstantOpenCost(slot);
+    const thumb = getChestThumb(slot.type);
+    const pct = Math.min(100, Math.round((slot.unlockedMeters / cfg.meters) * 100));
+
+    this.titleEl.textContent = cfg.name.toUpperCase();
+    this.updateCoinsHeader();
+
+    const probsHtml = cfg.probSummary
+      .map((p) => {
+        const pr = RARITY_META[p.rarity];
+        return `<span class="chest-prob-pill" style="color:${pr.color};border-color:${pr.color}">${pr.label}: ${p.pct}%</span>`;
+      })
+      .join('');
+
+    this.bodyEl.innerHTML = `
+      <div class="chest-detail-hero">
+        ${thumb ? `<img class="chest-detail-thumb" src="${thumb}" alt="${cfg.name}" />` : ''}
+        <div class="chest-detail-info">
+          <span class="reward-rar-pill" style="color:${rar.color};border-color:${rar.color}">${rar.label}</span>
+          <p>${cfg.desc}</p>
+          <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
+          <small>${ready ? 'Pronto da aprire!' : `${slot.unlockedMeters}/${cfg.meters} m (mancano ${remaining} m)`}</small>
+        </div>
+      </div>
+
+      <div class="settings-group-title">Probabilità oggetti</div>
+      <div class="chest-probs-row">${probsHtml}</div>
+      <p class="chest-detail-note">Monete garantite: ${cfg.coinsRange[0]}–${cfg.coinsRange[1]}. Nessun doppione: gli oggetti già posseduti diventano monete.</p>
+
+      <div class="chest-detail-actions">
+        ${
+          ready
+            ? `<button id="chest-open-now-btn" class="primary-btn full-w" type="button">Apri</button>`
+            : `
+          ${
+            !slot.unlocking
+              ? `<button id="chest-start-unlock-btn" class="primary-btn full-w" type="button">Inizia a sbloccare</button>`
+              : `<button class="mini-btn full-w" disabled>In sblocco con i metri…</button>`
+          }
+          <button id="chest-instant-btn" class="mini-btn full-w" type="button" ${getCoins() < instantCost ? 'disabled' : ''}>
+            Apri ora — ${instantCost} ${icon('coin')}
+          </button>
+        `
+        }
+      </div>
+    `;
+
+    this.bodyEl.querySelector('#chest-start-unlock-btn')?.addEventListener('click', () => {
+      startUnlockChest(slotIndex);
+      sound.coin();
+      this.renderChestDetail(slotIndex);
+      this.onSyncMenu?.();
+    });
+
+    this.bodyEl.querySelector('#chest-instant-btn')?.addEventListener('click', () => {
+      this.close();
+      this.onOpenChest?.(slotIndex, true);
+    });
+
+    this.bodyEl.querySelector('#chest-open-now-btn')?.addEventListener('click', () => {
+      this.close();
+      this.onOpenChest?.(slotIndex, false);
     });
   }
 }

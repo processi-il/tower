@@ -3,6 +3,14 @@ import { sound } from './game/audio.js';
 import { saveManager } from './game/save.js';
 import { getCoins } from './game/economy.js';
 import { ensureDailyState, hasUnclaimedMissions, getTodayKey, dateToSeed } from './game/missions.js';
+import {
+  CHEST_TYPES,
+  RARITY_META,
+  ensureChestState,
+  isChestReady,
+  hasAnyReadyChest,
+  openChestSlot,
+} from './game/chests.js';
 import { SKINS } from './game/skins.js';
 import { BIOMES } from './game/biomes.js';
 import { TutorialOverlay } from './ui/tutorial.js';
@@ -51,6 +59,7 @@ const ui = {
   modePrevBtn: document.getElementById('mode-prev-btn'),
   modeNextBtn: document.getElementById('mode-next-btn'),
   homeModeLabel: document.getElementById('home-mode-label'),
+  homeChestsRow: document.getElementById('home-chests-row'),
   startBtn: document.getElementById('start-btn'),
   navWardrobeBtn: document.getElementById('nav-wardrobe-btn'),
   navMissionsBtn: document.getElementById('nav-missions-btn'),
@@ -68,6 +77,11 @@ const ui = {
   finalRecordGap: document.getElementById('final-record-gap'),
   finalCoinsRow: document.getElementById('final-coins-row'),
   finalMissionsSummary: document.getElementById('final-missions-summary'),
+  finalChestBox: document.getElementById('final-chest-box'),
+  finalChestName: document.getElementById('final-chest-name'),
+  finalChestMeters: document.getElementById('final-chest-meters'),
+  finalChestFill: document.getElementById('final-chest-fill'),
+  finalOpenChestBtn: document.getElementById('final-open-chest-btn'),
   gameoverDetailsToggle: document.getElementById('gameover-details-toggle'),
   gameoverDetailsBody: document.getElementById('gameover-details-body'),
   finalBest: document.getElementById('final-best'),
@@ -195,17 +209,77 @@ ui.homeModePill?.addEventListener('pointerup', (e) => {
   if (Math.abs(dx) > 24) cycleGameMode(dx < 0 ? 1 : -1);
 });
 
+let cachedGetChestThumb = null;
+function renderHomeChests() {
+  const row = ui.homeChestsRow;
+  if (!row) return;
+  const ch = ensureChestState();
+  row.innerHTML = ch.slots
+    .map((slot, idx) => {
+      if (!slot) {
+        return `<div class="chest-slot empty" aria-label="Slot vuoto"><span>+</span></div>`;
+      }
+      const cfg = CHEST_TYPES[slot.type] || CHEST_TYPES.legno;
+      const rar = RARITY_META[cfg.rarity] || RARITY_META.comune;
+      const ready = isChestReady(slot);
+      const pct = Math.min(100, Math.round((slot.unlockedMeters / cfg.meters) * 100));
+      const thumb = cachedGetChestThumb ? cachedGetChestThumb(slot.type) : '';
+      const media = thumb
+        ? `<img class="chest-slot-img" src="${thumb}" alt="${cfg.shortName}" />`
+        : `<span class="chest-slot-ico" style="color:${rar.color}">${icon('gift')}</span>`;
+      const statusHtml = ready
+        ? `<span class="chest-slot-ready">APRI!</span>`
+        : slot.unlocking
+          ? `<div class="chest-slot-bar"><div style="width:${pct}%;background:${rar.color}"></div></div><small>${slot.unlockedMeters}/${cfg.meters}m</small>`
+          : `<small>${icon('lock')} ${cfg.meters}m</small>`;
+      return `
+        <button class="chest-slot ${ready ? 'ready' : ''} ${slot.unlocking ? 'unlocking' : ''}" data-slot="${idx}" style="border-color:${rar.color}55" type="button">
+          ${media}
+          <span class="chest-slot-name" style="color:${rar.color}">${cfg.shortName}</span>
+          ${statusHtml}
+        </button>
+      `;
+    })
+    .join('');
+
+  if (ch.queue.length > 0) {
+    row.insertAdjacentHTML('beforeend', `<span class="chest-queue-pill">+${ch.queue.length}</span>`);
+  }
+
+  row.querySelectorAll('.chest-slot[data-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.slot);
+      const slot = ensureChestState().slots[idx];
+      if (!slot) return;
+      if (isChestReady(slot)) {
+        openChestFlow(idx, false);
+      } else {
+        openModal('chest', idx);
+      }
+    });
+  });
+
+  if (!cachedGetChestThumb && ch.slots.some(Boolean)) {
+    import('./ui/modals.js').then(({ getChestThumb }) => {
+      cachedGetChestThumb = getChestThumb;
+      renderHomeChests();
+    });
+  }
+}
+
 function syncMenuUI() {
   if (ui.menuCoinsPill) {
     ui.menuCoinsPill.innerHTML = `${icon('coin')} <span>${getCoins()}</span>`;
   }
   const unclaimed = hasUnclaimedMissions();
+  const readyChest = hasAnyReadyChest();
   if (ui.missionsDot) {
-    ui.missionsDot.classList.toggle('hidden', !unclaimed);
+    ui.missionsDot.classList.toggle('hidden', !(unclaimed || readyChest));
   }
   if (ui.homeBestLabel) {
     ui.homeBestLabel.textContent = `MIGLIORE ${game.getBestMeters()} m`;
   }
+  renderHomeChests();
 
   // Popup di ritorno (una sola volta per sessione)
   if (ui.welcomePopup) {
@@ -229,6 +303,22 @@ ui.welcomePopup?.addEventListener('click', () => {
 syncModePill();
 syncMenuUI();
 
+let chestOpenerInstance = null;
+async function openChestFlow(slotIndex, useCoins = false) {
+  const loot = openChestSlot(slotIndex, useCoins);
+  if (!loot) return;
+  if (!chestOpenerInstance) {
+    const { ChestOpener } = await import('./ui/chestOpener.js');
+    chestOpenerInstance = new ChestOpener(game, () => {
+      syncMenuUI();
+      if (ui.finalOpenChestBtn && !ui.gameoverOverlay?.classList.contains('hidden')) {
+        ui.finalOpenChestBtn.classList.add('hidden');
+      }
+    });
+  }
+  chestOpenerInstance.open(loot);
+}
+
 let modalsInstance = null;
 async function openModal(tab, subTab = null) {
   if (!modalsInstance) {
@@ -246,6 +336,9 @@ async function openModal(tab, subTab = null) {
       () => {
         syncMenuUI();
         syncModePill();
+      },
+      (slotIndex, useCoins) => {
+        openChestFlow(slotIndex, useCoins);
       }
     );
   }
@@ -386,6 +479,11 @@ game.onReturnHome = () => {
   }
 };
 
+game.onShowToast = showToast;
+game.onTowerChestCollected = (_type, shortName) => {
+  showToast(`Baule ${shortName} trovato!`, 1500);
+};
+
 game.onRunFinished = (summary) => {
   lastRunSummary = summary;
   import('./ui/leaderboard.js').then(({ recordLocalLeaderboardEntry }) => {
@@ -404,10 +502,44 @@ game.onRunFinished = (summary) => {
     saveManager.save();
   }
 
+  // Progresso baule in sblocco a fine partita
+  if (ui.finalChestBox) {
+    const cp = summary.chestProgress;
+    if (cp) {
+      const cfg = CHEST_TYPES[cp.type] || CHEST_TYPES.legno;
+      ui.finalChestBox.classList.remove('hidden');
+      ui.finalChestName.textContent = cp.justCompleted ? `${cfg.name} — Baule pronto!` : cfg.name;
+      ui.finalChestMeters.textContent = `${cp.newMeters}/${cp.targetMeters} m`;
+      const prevPct = Math.min(100, Math.round((cp.prevMeters / cp.targetMeters) * 100));
+      const newPct = Math.min(100, Math.round((cp.newMeters / cp.targetMeters) * 100));
+      ui.finalChestFill.style.width = `${prevPct}%`;
+      requestAnimationFrame(() => {
+        ui.finalChestFill.style.width = `${newPct}%`;
+      });
+      if (cp.justCompleted && ui.finalOpenChestBtn) {
+        ui.finalOpenChestBtn.classList.remove('hidden');
+        ui.finalOpenChestBtn.onclick = () => openChestFlow(cp.slotIndex, false);
+      } else {
+        ui.finalOpenChestBtn?.classList.add('hidden');
+      }
+    } else {
+      ui.finalChestBox.classList.add('hidden');
+      ui.finalOpenChestBtn?.classList.add('hidden');
+    }
+  }
+
+  const awarded = summary.awardedChests || [];
   const { completedMissions, unlockedAchievements } = summary.progressRes || {};
-  if (unlockedAchievements && unlockedAchievements.length > 0) {
+  if (awarded.length > 0) {
+    const first = awarded[0];
+    if (first.status === 'converted') {
+      showToast(`Slot pieni: baule convertito in ${first.coins} monete`);
+    } else {
+      showToast(`${first.name} ottenuto!`);
+    }
+  } else if (unlockedAchievements && unlockedAchievements.length > 0) {
     const a = unlockedAchievements[0];
-    showToast(`🏆 ${a.title} (+${a.reward})`);
+    showToast(a.chestRes ? `🏆 ${a.title}: Baule d'Oro!` : `🏆 ${a.title} (+${a.reward})`);
   } else if (completedMissions && completedMissions.length > 0) {
     showToast(`🎯 Missione completata: ${completedMissions[0].title}`);
   } else if (pendingQualityNotice) {

@@ -123,6 +123,9 @@
               <button id="mode-next-btn" class="mode-arrow-btn" aria-label="Modalità successiva"></button>
             </div>
 
+            <!-- Fila dei 4 slot bauli -->
+            <div id="home-chests-row" class="home-chests-row" aria-label="Bauli"></div>
+
             <!-- Barra navigazione in basso (5 voci) -->
             <nav class="home-tabbar" aria-label="Menu principale">
               <button id="nav-wardrobe-btn" class="tab-btn">
@@ -184,6 +187,13 @@
             <div class="gameover-rewards">
               <div id="final-coins-row" class="reward-chip"></div>
               <div id="final-missions-summary" class="missions-mini-summary"></div>
+              <div id="final-chest-box" class="final-chest-box hidden">
+                <div class="final-chest-head">
+                  <span id="final-chest-name">Baule</span>
+                  <span id="final-chest-meters">0/60 m</span>
+                </div>
+                <div class="final-chest-bar"><div id="final-chest-fill" class="final-chest-fill"></div></div>
+              </div>
             </div>
 
             <button id="gameover-details-toggle" class="details-toggle-btn" type="button">
@@ -201,6 +211,7 @@
                 <span class="btn-ico" data-ico="retry"></span>
                 <span>RIPROVA</span>
               </button>
+              <button id="final-open-chest-btn" class="mini-btn primary hidden" type="button">Apri baule</button>
               <button id="share-btn" class="round-action-btn" aria-label="Condividi"></button>
             </div>
           </div>
