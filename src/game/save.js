@@ -34,7 +34,15 @@ function defaultSaveData() {
       musicVolume: 0.5,
       sfxVolume: 0.8,
       vibration: true,
+      vibrationLevel: 'high', // 'off' | 'low' | 'high'
       reducedMotion: prefersReducedMotion,
+      reducedFlashes: prefersReducedMotion,
+      largeText: false,
+      gameSpeed: 1, // 1 | 0.85 | 0.7
+      jumpAssist: false,
+      colorblindMode: false,
+      visualSoundCues: false,
+      hudSize: 'normal', // 'normal' | 'large'
       leftHanded: false,
       graphicsQuality: estimateDefaultQuality(), // 'low' | 'medium' | 'high'
       autoDowngraded: false,
@@ -233,6 +241,9 @@ class SaveManager {
       base.chests.slots = fixed;
     }
     base.version = SCHEMA_VERSION;
+    if (base.settings.vibration === false && !base.settings.vibrationLevel) {
+      base.settings.vibrationLevel = 'off';
+    }
     if (needsPersist) {
       this.saveRaw(base);
     }
@@ -253,3 +264,11 @@ class SaveManager {
 }
 
 export const saveManager = new SaveManager();
+
+export function isReducedMotion() {
+  return Boolean(saveManager.data.settings.reducedMotion);
+}
+
+export function isReducedFlashes() {
+  return Boolean(saveManager.data.settings.reducedFlashes);
+}

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createVoxelPlayer } from '../game/playerModel.js';
-import { saveManager } from '../game/save.js';
+import { saveManager, isReducedMotion } from '../game/save.js';
 import { sound } from '../game/audio.js';
 import { getCoins, UPGRADE_DEFS, getUpgradeLevel, getUpgradeCost, buyUpgrade } from '../game/economy.js';
 import {
@@ -234,7 +234,9 @@ export class ModalManager {
 
     const tick = () => {
       if (!this.previewScene || !this.previewRig) return;
-      this.previewRig.root.rotation.y += 0.025;
+      if (!isReducedMotion()) {
+        this.previewRig.root.rotation.y += 0.025;
+      }
       renderer.setPixelRatio(1);
       renderer.setSize(pxSize, pxSize, false);
       renderer.render(this.previewScene, this.previewCamera);
@@ -592,15 +594,11 @@ export class ModalManager {
         </div>
       </div>
       <div class="settings-row">
-        <span>Calcio spigolo</span>
-        <div class="seg-group" id="seg-corner">
-          <button class="seg-btn ${s.cornerKickMode === 'auto' ? 'active' : ''}" data-val="auto">Auto</button>
-          <button class="seg-btn ${s.cornerKickMode === 'off' ? 'active' : ''}" data-val="off">Spento</button>
+        <span id="lbl-corner">Calcio spigolo</span>
+        <div class="seg-group" id="seg-corner" role="group" aria-labelledby="lbl-corner">
+          <button class="seg-btn ${s.cornerKickMode === 'auto' ? 'active' : ''}" data-val="auto" aria-pressed="${s.cornerKickMode === 'auto'}">Auto</button>
+          <button class="seg-btn ${s.cornerKickMode === 'off' ? 'active' : ''}" data-val="off" aria-pressed="${s.cornerKickMode === 'off'}">Spento</button>
         </div>
-      </div>
-      <div class="settings-row">
-        <span>Mancini</span>
-        <button id="set-left" class="toggle-switch ${s.leftHanded ? 'on' : ''}" role="switch" aria-checked="${s.leftHanded}"></button>
       </div>
 
       <div class="settings-group-title">Audio e vibrazione</div>
@@ -613,22 +611,63 @@ export class ModalManager {
         <input id="set-sfx" type="range" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" />
       </div>
       <div class="settings-row">
-        <span>Vibrazione</span>
-        <button id="set-vib" class="toggle-switch ${s.vibration ? 'on' : ''}" role="switch" aria-checked="${s.vibration}"></button>
+        <span id="lbl-vib">Vibrazione</span>
+        <div class="seg-group" id="seg-vib" role="group" aria-labelledby="lbl-vib">
+          <button class="seg-btn ${(s.vibrationLevel || 'high') === 'off' ? 'active' : ''}" data-val="off" aria-pressed="${(s.vibrationLevel || 'high') === 'off'}">Spenta</button>
+          <button class="seg-btn ${s.vibrationLevel === 'low' ? 'active' : ''}" data-val="low" aria-pressed="${s.vibrationLevel === 'low'}">Bassa</button>
+          <button class="seg-btn ${(s.vibrationLevel || 'high') === 'high' ? 'active' : ''}" data-val="high" aria-pressed="${(s.vibrationLevel || 'high') === 'high'}">Alta</button>
+        </div>
       </div>
 
       <div class="settings-group-title">Grafica</div>
       <div class="settings-row">
-        <span>Qualità</span>
-        <div class="seg-group" id="seg-qual">
-          <button class="seg-btn ${s.graphicsQuality === 'low' ? 'active' : ''}" data-val="low">Bassa</button>
-          <button class="seg-btn ${s.graphicsQuality === 'medium' ? 'active' : ''}" data-val="medium">Media</button>
-          <button class="seg-btn ${s.graphicsQuality === 'high' ? 'active' : ''}" data-val="high">Alta</button>
+        <span id="lbl-qual">Qualità</span>
+        <div class="seg-group" id="seg-qual" role="group" aria-labelledby="lbl-qual">
+          <button class="seg-btn ${s.graphicsQuality === 'low' ? 'active' : ''}" data-val="low" aria-pressed="${s.graphicsQuality === 'low'}">Bassa</button>
+          <button class="seg-btn ${s.graphicsQuality === 'medium' ? 'active' : ''}" data-val="medium" aria-pressed="${s.graphicsQuality === 'medium'}">Media</button>
+          <button class="seg-btn ${s.graphicsQuality === 'high' ? 'active' : ''}" data-val="high" aria-pressed="${s.graphicsQuality === 'high'}">Alta</button>
+        </div>
+      </div>
+
+      <div class="settings-group-title">Accessibilità</div>
+      <div class="settings-row">
+        <span id="lbl-red-motion">Riduci movimento</span>
+        <button id="set-red" class="toggle-switch ${s.reducedMotion ? 'on' : ''}" role="switch" aria-checked="${s.reducedMotion}" aria-labelledby="lbl-red-motion"></button>
+      </div>
+      <div class="settings-row">
+        <span id="lbl-red-flash">Riduci lampeggi</span>
+        <button id="set-flash" class="toggle-switch ${s.reducedFlashes ? 'on' : ''}" role="switch" aria-checked="${Boolean(s.reducedFlashes)}" aria-labelledby="lbl-red-flash"></button>
+      </div>
+      <div class="settings-row">
+        <span id="lbl-large-text">Testo grande</span>
+        <button id="set-largetext" class="toggle-switch ${s.largeText ? 'on' : ''}" role="switch" aria-checked="${Boolean(s.largeText)}" aria-labelledby="lbl-large-text"></button>
+      </div>
+      <div class="settings-row">
+        <span id="lbl-hud-size">Dimensione HUD</span>
+        <div class="seg-group" id="seg-hud" role="group" aria-labelledby="lbl-hud-size">
+          <button class="seg-btn ${(s.hudSize || 'normal') === 'normal' ? 'active' : ''}" data-val="normal" aria-pressed="${(s.hudSize || 'normal') === 'normal'}">Normale</button>
+          <button class="seg-btn ${s.hudSize === 'large' ? 'active' : ''}" data-val="large" aria-pressed="${s.hudSize === 'large'}">Grande</button>
         </div>
       </div>
       <div class="settings-row">
-        <span>Riduzione effetti</span>
-        <button id="set-red" class="toggle-switch ${s.reducedMotion ? 'on' : ''}" role="switch" aria-checked="${s.reducedMotion}"></button>
+        <span id="lbl-speed">Velocità di gioco</span>
+        <div class="seg-group" id="seg-speed" role="group" aria-labelledby="lbl-speed">
+          <button class="seg-btn ${(s.gameSpeed || 1) === 1 ? 'active' : ''}" data-val="1" aria-pressed="${(s.gameSpeed || 1) === 1}">100%</button>
+          <button class="seg-btn ${s.gameSpeed === 0.85 ? 'active' : ''}" data-val="0.85" aria-pressed="${s.gameSpeed === 0.85}">85%</button>
+          <button class="seg-btn ${s.gameSpeed === 0.7 ? 'active' : ''}" data-val="0.7" aria-pressed="${s.gameSpeed === 0.7}">70%</button>
+        </div>
+      </div>
+      <div class="settings-row">
+        <span id="lbl-jump-assist">Aiuto nei salti</span>
+        <button id="set-assist" class="toggle-switch ${s.jumpAssist ? 'on' : ''}" role="switch" aria-checked="${Boolean(s.jumpAssist)}" aria-labelledby="lbl-jump-assist"></button>
+      </div>
+      <div class="settings-row">
+        <span id="lbl-colorblind">Colori distinguibili</span>
+        <button id="set-colorblind" class="toggle-switch ${s.colorblindMode ? 'on' : ''}" role="switch" aria-checked="${Boolean(s.colorblindMode)}" aria-labelledby="lbl-colorblind"></button>
+      </div>
+      <div class="settings-row">
+        <span id="lbl-vis-sound">Indicatori visivi suoni</span>
+        <button id="set-vissound" class="toggle-switch ${s.visualSoundCues ? 'on' : ''}" role="switch" aria-checked="${Boolean(s.visualSoundCues)}" aria-labelledby="lbl-vis-sound"></button>
       </div>
 
       <div class="settings-group-title">Altro</div>
@@ -675,21 +714,60 @@ export class ModalManager {
       sound.setVolumes(s.sfxVolume, s.musicVolume);
       saveManager.save();
     });
-    this.bodyEl.querySelector('#set-vib')?.addEventListener('click', () => {
-      s.vibration = !s.vibration;
-      saveManager.save();
-      this.renderSettings();
+    this.bodyEl.querySelectorAll('#seg-vib .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        s.vibrationLevel = btn.dataset.val;
+        s.vibration = s.vibrationLevel !== 'off';
+        saveManager.save();
+        this.renderSettings();
+      });
+    });
+    this.bodyEl.querySelectorAll('#seg-hud .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        s.hudSize = btn.dataset.val;
+        document.body.classList.toggle('large-hud', s.hudSize === 'large');
+        saveManager.save();
+        this.renderSettings();
+      });
+    });
+    this.bodyEl.querySelectorAll('#seg-speed .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        s.gameSpeed = Number(btn.dataset.val) || 1;
+        saveManager.save();
+        this.renderSettings();
+      });
     });
     this.bodyEl.querySelector('#set-red')?.addEventListener('click', () => {
       s.reducedMotion = !s.reducedMotion;
-      document.getElementById('game-shell')?.classList.toggle('reduced-motion', s.reducedMotion);
+      document.body.classList.toggle('reduced-motion', s.reducedMotion);
       saveManager.save();
       this.renderSettings();
     });
-    this.bodyEl.querySelector('#set-left')?.addEventListener('click', () => {
-      s.leftHanded = !s.leftHanded;
+    this.bodyEl.querySelector('#set-flash')?.addEventListener('click', () => {
+      s.reducedFlashes = !s.reducedFlashes;
       saveManager.save();
-      document.getElementById('touch-controls')?.classList.toggle('left-handed', s.leftHanded);
+      this.renderSettings();
+    });
+    this.bodyEl.querySelector('#set-largetext')?.addEventListener('click', () => {
+      s.largeText = !s.largeText;
+      document.body.classList.toggle('large-text', s.largeText);
+      saveManager.save();
+      this.renderSettings();
+    });
+    this.bodyEl.querySelector('#set-assist')?.addEventListener('click', () => {
+      s.jumpAssist = !s.jumpAssist;
+      saveManager.save();
+      this.renderSettings();
+    });
+    this.bodyEl.querySelector('#set-colorblind')?.addEventListener('click', () => {
+      s.colorblindMode = !s.colorblindMode;
+      document.body.classList.toggle('colorblind-mode', s.colorblindMode);
+      saveManager.save();
+      this.renderSettings();
+    });
+    this.bodyEl.querySelector('#set-vissound')?.addEventListener('click', () => {
+      s.visualSoundCues = !s.visualSoundCues;
+      saveManager.save();
       this.renderSettings();
     });
     this.bodyEl.querySelector('#set-tut')?.addEventListener('click', () => {

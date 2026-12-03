@@ -144,7 +144,10 @@ syncMuteUI();
 ensureDailyState();
 const game = new Game(canvas, ui);
 game.setGraphicsQuality(saveManager.data.settings.graphicsQuality);
-ui.gameShell?.classList.toggle('reduced-motion', Boolean(saveManager.data.settings.reducedMotion));
+document.body.classList.toggle('reduced-motion', Boolean(saveManager.data.settings.reducedMotion));
+document.body.classList.toggle('large-text', Boolean(saveManager.data.settings.largeText));
+document.body.classList.toggle('large-hud', saveManager.data.settings.hudSize === 'large');
+document.body.classList.toggle('colorblind-mode', Boolean(saveManager.data.settings.colorblindMode));
 
 const tutorial = new TutorialOverlay(ui.tutorialOverlay);
 
@@ -513,7 +516,7 @@ game.onTowerChestCollected = (_type, shortName) => {
 
 game.onRunFinished = (summary) => {
   lastRunSummary = summary;
-  if (!summary.isDebugRun) {
+  if (!summary.isDebugRun && (summary.gameSpeed || 1) >= 1) {
     import('./ui/leaderboard.js').then(({ recordLocalLeaderboardEntry }) => {
       recordLocalLeaderboardEntry({
         mode: summary.mode,

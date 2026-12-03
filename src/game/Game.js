@@ -29,7 +29,7 @@ import {
   checkAndAwardHeightMilestones,
   mulberry32,
 } from './chests.js';
-import { saveManager } from './save.js';
+import { saveManager, isReducedMotion, isReducedFlashes } from './save.js';
 
 const ADS_ENABLED = false;
 const CHECKPOINT_COST = 100;
@@ -735,6 +735,7 @@ export class Game {
         biomeId: this.currentBiomeId,
         mode: this.getActiveBestKey(),
         gameMode: this.gameMode,
+        gameSpeed: saveManager.data.settings.gameSpeed || 1,
         isDebugRun: this.isDebugRun,
         abandoned,
         progressRes,
@@ -982,15 +983,21 @@ export class Game {
   }
 
   vibrate(ms) {
-    if (!saveManager.data.settings.vibration) return;
+    const lvl = saveManager.data.settings.vibrationLevel || (saveManager.data.settings.vibration ? 'high' : 'off');
+    if (lvl === 'off') return;
+    const factor = lvl === 'low' ? 0.5 : 1;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-      navigator.vibrate(ms);
+      if (Array.isArray(ms)) {
+        navigator.vibrate(ms.map((v) => Math.max(5, Math.round(v * factor))));
+      } else {
+        navigator.vibrate(Math.max(5, Math.round(ms * factor)));
+      }
     }
   }
 
   triggerConfetti() {
-    if (saveManager.data.settings.reducedMotion || !this.ui.confettiLayer) return;
+    if (isReducedMotion() || !this.ui.confettiLayer) return;
     const colors = ['#facc15', '#38bdf8', '#f472b6', '#4ade80', '#fb923c'];
     let html = '';
     for (let i = 0; i < 24; i++) {
@@ -1004,7 +1011,7 @@ export class Game {
   }
 
   triggerShake(intensity = 0.25, duration = 0.15) {
-    if (saveManager.data.settings.reducedMotion) return;
+    if (isReducedMotion()) return;
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
     this.shakeTimer = Math.max(this.shakeTimer, duration);
   }
@@ -1463,7 +1470,7 @@ export class Game {
       }
 
       const platTop = plat.y + plat.topOffset;
-      if (y >= platTop && y <= platTop + 1.3 && ds < plat.halfWidth + 0.8 + extraSafe) {
+      if (y >= platTop && y <= platTop + 1.3 && ds < plat.halfWidth + 1.1) {
         return false;
       }
 
@@ -1494,7 +1501,8 @@ export class Game {
     const nearestCorner = Math.round(s / FACE_WIDTH) % 4;
     const cornerS = nearestCorner * FACE_WIDTH;
     const dist = Math.min(Math.abs(s - cornerS), PERIMETER - Math.abs(s - cornerS));
-    return dist < 0.8;
+    const threshold = saveManager.data.settings.jumpAssist ? 0.98 : 0.8;
+    return dist < threshold;
   }
 
   syncPlayerMesh(dt = 0.016) {
@@ -1505,7 +1513,11 @@ export class Game {
     const yawDiff = shortestAngle(targetYaw - this.playerVisualYaw);
     this.playerVisualYaw += yawDiff * Math.min(1, dt * 25);
     this.playerMesh.rotation.y = tr.angle + this.playerVisualYaw;
-    this.playerMesh.visible = this.player.invulnTimer > 0 ? Math.sin(this.elapsed * 28) > 0 : true;
+    if (this.player.invulnTimer > 0) {
+      this.playerMesh.visible = isReducedFlashes() ? true : Math.sin(this.elapsed * 14) > 0;
+    } else {
+      this.playerMesh.visible = true;
+    }
 
     const showCornerSignal =
       this.state === 'playing' &&
@@ -1515,8 +1527,12 @@ export class Game {
       this.isNearCorner(this.player.s);
     this.cornerRing.visible = showCornerSignal;
     if (showCornerSignal) {
-      const pulse = 1 + Math.sin(this.elapsed * 20) * 0.14;
-      this.cornerRing.scale.set(pulse, pulse, 1);
+      if (isReducedMotion()) {
+        this.cornerRing.scale.set(1, 1, 1);
+      } else {
+        const pulse = 1 + Math.sin(this.elapsed * 14) * 0.14;
+        this.cornerRing.scale.set(pulse, pulse, 1);
+      }
     }
 
     animateVoxelPlayer(this.playerRig, {
@@ -1587,7 +1603,7 @@ export class Game {
       if (this.shakeTimer <= 0) this.shakeIntensity = 0;
     }
 
-    if (this.fovBoost > 0.01 && !saveManager.data.settings.reducedMotion) {
+    if (this.fovBoost > 0.01 && !isReducedMotion()) {
       this.fovBoost = Math.max(0, this.fovBoost - dt * 15);
       const targetFov = 48 + this.fovBoost;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
@@ -1627,11 +1643,13 @@ export class Game {
       this._loopActive = false;
       return;
     }
-    const dt = Math.min(0.05, Math.max(0.0001, (now - this.lastTime) / 1000));
+    let dt = Math.min(0.05, Math.max(0.0001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsed += dt;
 
     if (this.state === 'playing') {
+      const speedScale = saveManager.data.settings.gameSpeed || 1;
+      dt = dt * speedScale;
       if (this.hitStopTimer > 0) {
         this.hitStopTimer -= dt;
         this.renderer.render(this.scene, this.camera);
@@ -1961,7 +1979,9 @@ export class Game {
     } else if (this.state === 'menu') {
       // Personaggio sul balcone iniziale con salto ogni 4 s mentre la torre ruota
       this.ambientManager.update(dt, this.elapsed, this.cameraY, this.currentBiomeId);
-      this.cameraAngle += dt * 0.35;
+      if (!isReducedMotion()) {
+        this.cameraAngle += dt * 0.35;
+      }
       const camRadius = 21.5;
       this.camera.position.set(
         Math.sin(this.cameraAngle) * camRadius,

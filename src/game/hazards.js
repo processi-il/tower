@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
 import { sound } from './audio.js';
 import { mulberry32 } from './chests.js';
+import { isReducedFlashes, isReducedMotion } from './save.js';
 
 export class HazardManager {
   constructor(scene) {
@@ -336,8 +337,12 @@ export class HazardManager {
       if (h.kind === 'falling') {
         if (h.warnTime > 0) {
           h.warnTime -= dt;
-          const pulse = 1 + Math.sin(time * 22) * 0.18;
-          h.warnRing.scale.set(pulse, pulse, 1);
+          if (isReducedMotion()) {
+            h.warnRing.scale.set(1, 1, 1);
+          } else {
+            const pulse = 1 + Math.sin(time * 14) * 0.14;
+            h.warnRing.scale.set(pulse, pulse, 1);
+          }
           const tr = getPerimeterTransform(h.s, 0.85);
           h.warnRing.position.set(tr.x, cameraY + 5.0, tr.z);
           if (h.warnTime <= 0) {
@@ -378,9 +383,14 @@ export class HazardManager {
         if (h.state === 'warning') {
           h.warnTime = Math.max(0, h.warnTime - dt);
           if (h.warnTime > 0) {
-            const flash = Math.sin(time * 28) > 0;
-            h.barMat.emissiveIntensity = flash ? 1.8 : 0.1;
-            h.barMat.opacity = flash ? 0.88 : 0.32;
+            if (isReducedFlashes()) {
+              h.barMat.emissiveIntensity = 0.95;
+              h.barMat.opacity = 0.68;
+            } else {
+              const flash = Math.sin(time * 14) > 0;
+              h.barMat.emissiveIntensity = flash ? 1.8 : 0.1;
+              h.barMat.opacity = flash ? 0.88 : 0.32;
+            }
             continue;
           }
           h.state = 'active';
@@ -400,9 +410,14 @@ export class HazardManager {
         h.group.rotation.y = tr.angle;
         if (h.warnTime > 0) {
           h.warnTime = Math.max(0, h.warnTime - dt);
-          const flash = Math.sin(time * 14) > 0;
-          h.barMat.opacity = flash ? 0.78 : 0.28;
-          h.barMat.emissiveIntensity = flash ? 1.4 : 0.25;
+          if (isReducedFlashes()) {
+            h.barMat.opacity = 0.6;
+            h.barMat.emissiveIntensity = 0.8;
+          } else {
+            const flash = Math.sin(time * 12) > 0;
+            h.barMat.opacity = flash ? 0.78 : 0.28;
+            h.barMat.emissiveIntensity = flash ? 1.4 : 0.25;
+          }
           if (h.warnTime <= 0) {
             h.barMat.transparent = false;
             h.barMat.opacity = 1.0;

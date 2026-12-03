@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FACE_WIDTH, PERIMETER, TOWER_HALF, getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
 import { createBrickTexture, createStripeTexture } from './pixelTextures.js';
+import { saveManager, isReducedFlashes } from './save.js';
 
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
@@ -265,14 +266,15 @@ export class PlatformManager {
         }
       }
       const minWidth = 1.45 - lateDiff * 0.15;
-      const width = isRest
+      const assistBonus = saveManager.data.settings.jumpAssist ? 0.35 : 0;
+      const width = (isRest
         ? 4.5
         : this.isBeginner && this.highestY < 40
           ? 2.8
           : Math.max(
               minWidth,
               (type === 'balcony' ? 2.2 : 2.0) + earlyBonus - difficulty * 0.35 - lateDiff * 0.2
-            );
+            )) + (isRest ? 0 : assistBonus);
       const halfWidth = width * 0.5;
 
       // For static platforms, snap near-corner positions to an exact 90° L-corner!
@@ -669,24 +671,33 @@ export class PlatformManager {
         if (p.graceTimer > 0) {
           p.graceTimer = Math.max(0, p.graceTimer - dt);
         }
-        p.blinkClock = (p.blinkClock + dt) % 3.1;
-        if (p.graceTimer > 0 && p.blinkClock >= 2.3) {
-          p.blinkClock = 2.25;
+        const blinkScale = saveManager.data.settings.jumpAssist ? 1.35 : 1.0;
+        const period = 3.1 * blinkScale;
+        const solidEnd = 1.8 * blinkScale;
+        const warnEnd = 2.3 * blinkScale;
+        p.blinkClock = (p.blinkClock + dt) % period;
+        if (p.graceTimer > 0 && p.blinkClock >= warnEnd) {
+          p.blinkClock = warnEnd - 0.05;
         }
 
-        if (p.blinkClock < 1.8) {
-          // Fase 1: solida (1,8 s)
+        if (p.blinkClock < solidEnd) {
+          // Fase 1: solida
           p.solid = true;
           p.mat.opacity = 0.95;
           p.mat.emissiveIntensity = 0.85;
-        } else if (p.blinkClock < 2.3) {
-          // Fase 2: avviso con lampeggio rapido, ancora solida (0,5 s)
+        } else if (p.blinkClock < warnEnd) {
+          // Fase 2: avviso (<= 2.5 Hz o fisso se Riduci lampeggi)
           p.solid = true;
-          const flash = Math.sin(time * 36) > 0;
-          p.mat.opacity = flash ? 0.95 : 0.32;
-          p.mat.emissiveIntensity = flash ? 1.2 : 0.25;
+          if (isReducedFlashes()) {
+            p.mat.opacity = 0.58;
+            p.mat.emissiveIntensity = 0.6;
+          } else {
+            const flash = Math.sin(time * 14) > 0;
+            p.mat.opacity = flash ? 0.95 : 0.32;
+            p.mat.emissiveIntensity = flash ? 1.2 : 0.25;
+          }
         } else {
-          // Fase 3: non solida (0,8 s)
+          // Fase 3: non solida
           p.solid = false;
           p.mat.opacity = 0.14;
           p.mat.emissiveIntensity = 0.05;

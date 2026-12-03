@@ -4,7 +4,7 @@ import { createVoxelChest } from '../game/chestModel.js';
 import { createVoxelPlayer } from '../game/playerModel.js';
 import { applySkinToRig, equipOrBuySkin } from '../game/skins.js';
 import { getCoins } from '../game/economy.js';
-import { saveManager } from '../game/save.js';
+import { saveManager, isReducedMotion, isReducedFlashes } from '../game/save.js';
 import { sound } from '../game/audio.js';
 import { icon } from './icons.js';
 
@@ -241,7 +241,8 @@ export class ChestOpener {
     this.lidRotVel = -9.0;
     sound.chestBurst();
 
-    const reduced = saveManager.data.settings.reducedMotion;
+    const reduced = isReducedMotion();
+    const noFlash = isReducedFlashes();
     if (!reduced) {
       this.shakeTime = 0.28;
       if (this.flashEl) {
@@ -263,7 +264,8 @@ export class ChestOpener {
 
     const isCoins = rw.kind === 'coins';
     const rar = RARITY_META[rw.rarity] || RARITY_META.comune;
-    const reduced = saveManager.data.settings.reducedMotion;
+    const reduced = isReducedMotion();
+    const noFlash = isReducedFlashes();
     const isHighRar = !isCoins && (rw.rarity === 'epico' || rw.rarity === 'leggendario');
 
     sound.chestReveal(isCoins ? 'comune' : rw.rarity);
@@ -405,7 +407,8 @@ export class ChestOpener {
   tick(dt) {
     this.phaseTime += dt;
     const low = this.game.graphicsQuality === 'low';
-    const reduced = saveManager.data.settings.reducedMotion;
+    const reduced = isReducedMotion();
+    const noFlash = isReducedFlashes();
 
     if (this.phase === 'arrive') {
       // Caduta con 2 rimbalzi in 0,5 s
@@ -440,7 +443,11 @@ export class ChestOpener {
         this.promptEl.classList.remove('hidden');
       }
     } else if (this.phase === 'wait' || this.phase === 'charge') {
-      this.chestGroup.rotation.z = Math.sin(this.phaseTime * 5) * 0.04;
+      if (!reduced) {
+        this.chestGroup.rotation.z = Math.sin(this.phaseTime * 5) * 0.04;
+      } else {
+        this.chestGroup.rotation.z = 0;
+      }
       this.chestGroup.scale.lerp(this._unitScale, dt * 12);
       if (!low && !reduced) {
         this.raysGroup.visible = this.tapsDone > 0 || this.phase === 'wait';
@@ -461,10 +468,10 @@ export class ChestOpener {
         this.showCurrentReward();
       }
     } else if (this.phase === 'reward') {
-      if (this.playerRig.root.visible) {
+      if (this.playerRig.root.visible && !reduced) {
         this.playerRig.root.rotation.y += dt * 1.4;
       }
-      if (this.raysGroup.visible) {
+      if (this.raysGroup.visible && !reduced) {
         this.raysGroup.rotation.z += dt * 0.8;
       }
     }
