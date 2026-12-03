@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FACE_WIDTH, PERIMETER, TOWER_HALF, getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
 import { createBrickTexture, createStripeTexture } from './pixelTextures.js';
 
@@ -42,6 +43,87 @@ export class PlatformManager {
     this.awningTexCache = {};
     this.geoCache = {};
     this.matCache = {};
+    this.quality = 'high';
+  }
+
+  setQuality(q) {
+    this.quality = q;
+  }
+
+  makeMat(params) {
+    if (this.quality === 'high') {
+      return new THREE.MeshStandardMaterial(params);
+    }
+    const { roughness, metalness, ...rest } = params;
+    return new THREE.MeshLambertMaterial(rest);
+  }
+
+  getBalconyRailGeo(width, depth) {
+    const key = `rail_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const parts = [];
+      const rail = new THREE.BoxGeometry(width, 0.08, 0.08);
+      rail.translate(0, 0.38, depth * 0.44);
+      parts.push(rail);
+      for (const px of [-width * 0.42, 0, width * 0.42]) {
+        const post = new THREE.BoxGeometry(0.07, 0.38, 0.07);
+        post.translate(px, 0.2, depth * 0.44);
+        parts.push(post);
+      }
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getCornerSlabGeo(armLen, depth, thickness) {
+    const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const armZ = new THREE.BoxGeometry(span, thickness, depth);
+      armZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0, TOWER_HALF + depth * 0.5);
+      const armX = new THREE.BoxGeometry(depth, thickness, armLen);
+      armX.translate(TOWER_HALF + depth * 0.5, 0, TOWER_HALF - armLen * 0.5);
+      const merged = mergeGeometries([armZ, armX], false);
+      armZ.dispose();
+      armX.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getCornerRailGeo(armLen, depth) {
+    const key = `crail_${armLen.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const parts = [];
+      const railZ = new THREE.BoxGeometry(span, 0.08, 0.08);
+      railZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0.38, TOWER_HALF + depth - 0.06);
+      parts.push(railZ);
+
+      const railX = new THREE.BoxGeometry(0.08, 0.08, span);
+      railX.translate(TOWER_HALF + depth - 0.06, 0.38, TOWER_HALF + (depth - armLen) * 0.5);
+      parts.push(railX);
+
+      const postPositions = [
+        [TOWER_HALF + depth - 0.06, TOWER_HALF + depth - 0.06],
+        [TOWER_HALF - armLen + 0.06, TOWER_HALF + depth - 0.06],
+        [TOWER_HALF + depth - 0.06, TOWER_HALF - armLen + 0.06],
+      ];
+      for (const [px, pz] of postPositions) {
+        const post = new THREE.BoxGeometry(0.08, 0.38, 0.08);
+        post.translate(px, 0.2, pz);
+        parts.push(post);
+      }
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
   }
 
   getBoxGeo(w, h, d) {
@@ -55,12 +137,13 @@ export class PlatformManager {
   }
 
   getSharedMat(key, factory) {
-    if (!this.matCache[key]) {
+    const tierKey = `${this.quality === 'high' ? 'h' : 'l'}_${key}`;
+    if (!this.matCache[tierKey]) {
       const mat = factory();
       mat.userData.shared = true;
-      this.matCache[key] = mat;
+      this.matCache[tierKey] = mat;
     }
-    return this.matCache[key];
+    return this.matCache[tierKey];
   }
 
   disposeGroup(group) {
@@ -230,51 +313,22 @@ export class PlatformManager {
   }
 
   buildCornerGeometry(group, { armLen, depth, thickness, mat, type, extra }) {
-    // Built in Corner 1 (+X, +Z) local frame around tower origin, then rotated by cornerIndex.
-    // Arm along +Z face (from x = TOWER_HALF - armLen to TOWER_HALF + depth)
-    const span = armLen + depth;
-    const armZ = new THREE.Mesh(this.getBoxGeo(span, thickness, depth), mat);
-    armZ.position.set(TOWER_HALF + (depth - armLen) * 0.5, 0, TOWER_HALF + depth * 0.5);
-    armZ.castShadow = true;
-    armZ.receiveShadow = true;
-    group.add(armZ);
-
-    // Arm along +X face (z goes from TOWER_HALF - armLen to TOWER_HALF)
-    const armX = new THREE.Mesh(this.getBoxGeo(depth, thickness, armLen), mat);
-    armX.position.set(TOWER_HALF + depth * 0.5, 0, TOWER_HALF - armLen * 0.5);
-    armX.castShadow = true;
-    armX.receiveShadow = true;
-    group.add(armX);
+    const slabMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen, depth, thickness), mat);
+    slabMesh.castShadow = true;
+    slabMesh.receiveShadow = true;
+    group.add(slabMesh);
 
     if (type === 'balcony') {
-      const railMat = this.getSharedMat('rail', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 }));
-      const railZ = new THREE.Mesh(this.getBoxGeo(span, 0.08, 0.08), railMat);
-      railZ.position.set(TOWER_HALF + (depth - armLen) * 0.5, 0.38, TOWER_HALF + depth - 0.06);
-      group.add(railZ);
-
-      const railX = new THREE.Mesh(this.getBoxGeo(0.08, 0.08, span), railMat);
-      railX.position.set(TOWER_HALF + depth - 0.06, 0.38, TOWER_HALF + (depth - armLen) * 0.5);
-      group.add(railX);
-
-      // Corner post + end posts
-      const postGeo = this.getBoxGeo(0.08, 0.38, 0.08);
-      const postPositions = [
-        [TOWER_HALF + depth - 0.06, TOWER_HALF + depth - 0.06],
-        [TOWER_HALF - armLen + 0.06, TOWER_HALF + depth - 0.06],
-        [TOWER_HALF + depth - 0.06, TOWER_HALF - armLen + 0.06],
-      ];
-      for (const [px, pz] of postPositions) {
-        const post = new THREE.Mesh(postGeo, railMat);
-        post.position.set(px, 0.2, pz);
-        group.add(post);
-      }
+      const railMat = this.getSharedMat('rail', () => this.makeMat({ color: 0x475569, roughness: 0.5 }));
+      const railMesh = new THREE.Mesh(this.getCornerRailGeo(armLen, depth), railMat);
+      group.add(railMesh);
     } else if (type === 'awning' || type === 'fragile_awning') {
-      const stripeMat = this.getSharedMat('stripe', () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+      const stripeMat = this.getSharedMat('stripe', () => this.makeMat({ color: 0xffffff, roughness: 0.5 }));
       const stripe = new THREE.Mesh(this.getBoxGeo(depth + 0.02, thickness + 0.02, depth + 0.02), stripeMat);
       stripe.position.set(TOWER_HALF + depth * 0.5, 0, TOWER_HALF + depth * 0.5);
       group.add(stripe);
     } else if (type === 'fan') {
-      const bladeMat = this.getSharedMat('blade', () => new THREE.MeshStandardMaterial({ color: 0xe0f2fe }));
+      const bladeMat = this.getSharedMat('blade', () => new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
       const blade = new THREE.Mesh(
         this.getBoxGeo(0.95, 0.06, 0.22),
         bladeMat
@@ -354,7 +408,7 @@ export class PlatformManager {
     } else {
       if (type === 'balcony') {
         const slabMat = this.getSharedMat(isStarter ? 'balcony_starter' : 'balcony', () =>
-          new THREE.MeshStandardMaterial({
+          this.makeMat({
             map: this.balconyTex,
             color: isStarter ? 0xe2e8f0 : 0xffffff,
             roughness: 0.85,
@@ -365,21 +419,13 @@ export class PlatformManager {
         meshMain.receiveShadow = true;
         group.add(meshMain);
 
-        const railMat = this.getSharedMat('rail', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 }));
-        const rail = new THREE.Mesh(this.getBoxGeo(width, 0.08, 0.08), railMat);
-        rail.position.set(0, 0.38, depth * 0.44);
-        group.add(rail);
-
-        const postGeo = this.getBoxGeo(0.07, 0.38, 0.07);
-        for (const px of [-width * 0.42, 0, width * 0.42]) {
-          const post = new THREE.Mesh(postGeo, railMat);
-          post.position.set(px, 0.2, depth * 0.44);
-          group.add(post);
-        }
+        const railMat = this.getSharedMat('rail', () => this.makeMat({ color: 0x475569, roughness: 0.5 }));
+        const railMesh = new THREE.Mesh(this.getBalconyRailGeo(width, depth), railMat);
+        group.add(railMesh);
       } else if (type === 'awning') {
         const hex = AWNING_COLORS[Math.floor(this.rng() * AWNING_COLORS.length)];
         const tentMat = this.getSharedMat(`awning_${hex}`, () =>
-          new THREE.MeshStandardMaterial({
+          this.makeMat({
             map: this.getAwningTex(hex),
             roughness: 0.55,
           })
@@ -393,7 +439,7 @@ export class PlatformManager {
 
         // Bright elastic trim bar along front edge
         const trimMat = this.getSharedMat('awning_trim', () =>
-          new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.2 })
+          this.makeMat({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.2 })
         );
         const trim = new THREE.Mesh(this.getBoxGeo(width + 0.06, 0.09, 0.12), trimMat);
         trim.position.set(0, -0.06, depth * 0.54);
@@ -404,7 +450,7 @@ export class PlatformManager {
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
         const wornMat = this.getSharedMat('fragile_awning', () =>
-          new THREE.MeshStandardMaterial({
+          this.makeMat({
             map: this.getAwningTex('#57534e'),
             color: 0x78716c,
             roughness: 0.95,
@@ -431,7 +477,7 @@ export class PlatformManager {
         extra.fallVel = 0;
       } else if (type === 'moving') {
         const liftMat = this.getSharedMat('moving', () =>
-          new THREE.MeshStandardMaterial({
+          this.makeMat({
             color: 0xf59e0b,
             roughness: 0.4,
             metalness: 0.2,
@@ -448,7 +494,7 @@ export class PlatformManager {
         extra.range = 1.8 + this.rng() * 0.8;
       } else if (type === 'fan') {
         const boxMat = this.getSharedMat('fan_box', () =>
-          new THREE.MeshStandardMaterial({
+          this.makeMat({
             color: 0x38bdf8,
             roughness: 0.35,
             metalness: 0.25,
@@ -456,13 +502,13 @@ export class PlatformManager {
         );
         group.add(new THREE.Mesh(this.getBoxGeo(width, 0.32, depth), boxMat));
 
-        const bladeMat = this.getSharedMat('blade', () => new THREE.MeshStandardMaterial({ color: 0xe0f2fe }));
+        const bladeMat = this.getSharedMat('blade', () => new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
         const blade = new THREE.Mesh(this.getBoxGeo(width * 0.7, 0.06, 0.22), bladeMat);
         blade.position.y = 0.2;
         group.add(blade);
         extra.blade = blade;
       } else if (type === 'blink') {
-        const neonMat = new THREE.MeshStandardMaterial({
+        const neonMat = this.makeMat({
           color: 0x22d3ee,
           emissive: 0x0891b2,
           emissiveIntensity: 0.7,
@@ -477,7 +523,7 @@ export class PlatformManager {
         extra.solid = true;
       } else if (type === 'ice_glass') {
         const glassMat = this.getSharedMat('ice_glass', () =>
-          new THREE.MeshStandardMaterial({
+          this.makeMat({
             color: 0xbae6fd,
             roughness: 0.08,
             metalness: 0.15,
@@ -491,7 +537,7 @@ export class PlatformManager {
 
         // Bright frosty rim highlight
         const rimMat = this.getSharedMat('ice_rim', () =>
-          new THREE.MeshStandardMaterial({ color: 0xf0f9ff, emissive: 0x38bdf8, emissiveIntensity: 0.4 })
+          this.makeMat({ color: 0xf0f9ff, emissive: 0x38bdf8, emissiveIntensity: 0.4 })
         );
         const rim = new THREE.Mesh(this.getBoxGeo(width, 0.05, 0.08), rimMat);
         rim.position.set(0, 0.09, depth * 0.46);

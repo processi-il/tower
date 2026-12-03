@@ -3,6 +3,17 @@
 const SAVE_KEY = 'tower_save_v1';
 const SCHEMA_VERSION = 1;
 
+function estimateDefaultQuality() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'high';
+  const isTouch = 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0;
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 4;
+  if (isTouch) {
+    return cores <= 4 && mem <= 2 ? 'low' : 'medium';
+  }
+  return cores >= 4 && mem >= 4 ? 'high' : 'medium';
+}
+
 function defaultSaveData() {
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
@@ -27,7 +38,7 @@ function defaultSaveData() {
       vibration: true,
       reducedMotion: prefersReducedMotion,
       leftHanded: false,
-      graphicsQuality: 'high', // 'low' | 'medium' | 'high'
+      graphicsQuality: estimateDefaultQuality(), // 'low' | 'medium' | 'high'
       autoDowngraded: false,
       tutorialDone: false,
       a2hsDismissed: false,

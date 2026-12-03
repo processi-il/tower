@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TOWER_HALF } from './towerMath.js';
 import { getBiomeForHeight } from './biomes.js';
 import { createBrickTexture, createGridTexture, createWindowTexture } from './pixelTextures.js';
@@ -12,33 +13,51 @@ export class TowerBuilder {
     this.nextChunkIndex = -1; // Start slightly below 0 for base
     this.texCache = {};
     this.matCache = {};
+    this.quality = 'high';
 
-    this.coreGeo = new THREE.BoxGeometry(TOWER_HALF * 2, CHUNK_HEIGHT, TOWER_HALF * 2);
-    this.trimGeo = new THREE.BoxGeometry(TOWER_HALF * 2 + 0.16, 0.24, TOWER_HALF * 2 + 0.16);
+    const coreGeo = new THREE.BoxGeometry(TOWER_HALF * 2, CHUNK_HEIGHT, TOWER_HALF * 2);
+    const trimGeo = new THREE.BoxGeometry(TOWER_HALF * 2 + 0.16, 0.24, TOWER_HALF * 2 + 0.16);
+    trimGeo.translate(0, -CHUNK_HEIGHT * 0.5 + 0.12, 0);
+    this.chunkGeo = mergeGeometries([coreGeo, trimGeo], true);
+    coreGeo.dispose();
+    trimGeo.dispose();
+
     this.winGeo = new THREE.BoxGeometry(0.95, 1.35, 0.08);
     this._dummy = new THREE.Object3D();
   }
 
+  setQuality(q) {
+    this.quality = q;
+  }
+
   getBiomeMaterials(biome) {
-    if (!this.matCache[biome.id]) {
+    const key = `${this.quality === 'high' ? 'h' : 'l'}_${biome.id}`;
+    if (!this.matCache[key]) {
       const { wallTex, winTex } = this.getBiomeTextures(biome);
-      const coreMat = new THREE.MeshStandardMaterial({
-        map: wallTex,
-        roughness: 0.9,
-      });
-      const trimMat = new THREE.MeshStandardMaterial({
-        color: biome.trimColor,
-        roughness: 0.7,
-      });
-      const winMat = new THREE.MeshStandardMaterial({
-        map: winTex,
-        roughness: 0.4,
-        emissive: biome.id === 'neon' || biome.id === 'stratosphere' ? biome.windowColor : 0x000000,
-        emissiveIntensity: biome.id === 'neon' || biome.id === 'stratosphere' ? 0.4 : 0,
-      });
-      this.matCache[biome.id] = { coreMat, trimMat, winMat };
+      const isHigh = this.quality === 'high';
+      const coreMat = isHigh
+        ? new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 })
+        : new THREE.MeshLambertMaterial({ map: wallTex });
+      const trimMat = isHigh
+        ? new THREE.MeshStandardMaterial({ color: biome.trimColor, roughness: 0.7 })
+        : new THREE.MeshLambertMaterial({ color: biome.trimColor });
+      const emissiveHex = biome.id === 'neon' || biome.id === 'stratosphere' ? biome.windowColor : 0x000000;
+      const emissiveInt = biome.id === 'neon' || biome.id === 'stratosphere' ? 0.4 : 0;
+      const winMat = isHigh
+        ? new THREE.MeshStandardMaterial({
+            map: winTex,
+            roughness: 0.4,
+            emissive: emissiveHex,
+            emissiveIntensity: emissiveInt,
+          })
+        : new THREE.MeshLambertMaterial({
+            map: winTex,
+            emissive: emissiveHex,
+            emissiveIntensity: emissiveInt,
+          });
+      this.matCache[key] = { coreMat, trimMat, winMat, pair: [coreMat, trimMat] };
     }
-    return this.matCache[biome.id];
+    return this.matCache[key];
   }
 
   getBiomeTextures(biome) {
@@ -86,16 +105,11 @@ export class TowerBuilder {
     const group = new THREE.Group();
     group.position.y = baseY + CHUNK_HEIGHT * 0.5;
 
-    const { coreMat, trimMat, winMat } = this.getBiomeMaterials(biome);
+    const { pair, winMat } = this.getBiomeMaterials(biome);
 
-    const core = new THREE.Mesh(this.coreGeo, coreMat);
+    const core = new THREE.Mesh(this.chunkGeo, pair);
     core.receiveShadow = true;
     group.add(core);
-
-    // Architectural trim band at bottom of chunk
-    const trim = new THREE.Mesh(this.trimGeo, trimMat);
-    trim.position.y = -CHUNK_HEIGHT * 0.5 + 0.12;
-    group.add(trim);
 
     // Pixelated windows on all 4 faces (2 rows x 2 cols per face) via InstancedMesh
     const winInstanced = new THREE.InstancedMesh(this.winGeo, winMat, 16);

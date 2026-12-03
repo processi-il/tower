@@ -21,48 +21,62 @@ export const POWERUP_INFO = {
   heart: { label: '❤️ CUORE', color: 0xef4444 },
 };
 
+const COIN_POOL_SIZE = 72;
+
 export class CollectibleManager {
   constructor(scene) {
     this.scene = scene;
-    this.items = []; // coins & powerups
+    this.coins = []; // { active, s, y, phase, rotY }
+    this.items = []; // powerups
     this.flags = []; // checkpoint flags
     this.rng = mulberry32(12345);
     this.nextCoinY = 4;
     this.nextPowerupY = 38;
     this.nextCheckpointY = 50;
 
-    // Geometrie e materiali condivisi (zero allocazioni a runtime)
+    this._dummy = new THREE.Object3D();
+    this._collectedResult = { coins: 0, powerups: [], checkpoint: null };
+
+    // Monete in una singola InstancedMesh (1 draw call)
     this.coinGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12);
     this.coinGeo.rotateX(Math.PI / 2);
-    this.coinMat = new THREE.MeshStandardMaterial({
+    this.coinMat = new THREE.MeshLambertMaterial({
       color: 0xfacc15,
       emissive: 0xca8a04,
-      emissiveIntensity: 0.45,
-      metalness: 0.5,
-      roughness: 0.25,
+      emissiveIntensity: 0.5,
     });
+    this.coinInstanced = new THREE.InstancedMesh(this.coinGeo, this.coinMat, COIN_POOL_SIZE);
+    this.coinInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.coinInstanced.frustumCulled = false;
+    this.scene.add(this.coinInstanced);
+
+    for (let i = 0; i < COIN_POOL_SIZE; i++) {
+      this.coins.push({ active: false, s: 0, y: -9999, phase: 0, rotY: 0 });
+      this._dummy.position.set(0, -9999, 0);
+      this._dummy.scale.setScalar(0);
+      this._dummy.updateMatrix();
+      this.coinInstanced.setMatrixAt(i, this._dummy.matrix);
+    }
+    this.coinInstanced.instanceMatrix.needsUpdate = true;
 
     this.powerGeo = new THREE.OctahedronGeometry(0.32, 0);
     this.powerRingGeo = new THREE.TorusGeometry(0.42, 0.04, 6, 16);
     this.powerMats = {};
     for (const [key, info] of Object.entries(POWERUP_INFO)) {
-      this.powerMats[key] = new THREE.MeshStandardMaterial({
+      this.powerMats[key] = new THREE.MeshBasicMaterial({
         color: info.color,
-        emissive: info.color,
-        emissiveIntensity: 0.65,
-        roughness: 0.2,
       });
     }
 
     this.poleGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.4, 8);
-    this.poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.3 });
+    this.poleMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
     this.flagGeo = new THREE.BoxGeometry(0.6, 0.35, 0.05);
-    this.flagMatOff = new THREE.MeshStandardMaterial({
+    this.flagMatOff = new THREE.MeshLambertMaterial({
       color: 0xf59e0b,
       emissive: 0xd97706,
       emissiveIntensity: 0.4,
     });
-    this.flagMatOn = new THREE.MeshStandardMaterial({
+    this.flagMatOn = new THREE.MeshLambertMaterial({
       color: 0x22c55e,
       emissive: 0x16a34a,
       emissiveIntensity: 0.7,
@@ -70,6 +84,15 @@ export class CollectibleManager {
   }
 
   reset(startY = 0, seed = 12345) {
+    for (let i = 0; i < COIN_POOL_SIZE; i++) {
+      this.coins[i].active = false;
+      this._dummy.position.set(0, -9999, 0);
+      this._dummy.scale.setScalar(0);
+      this._dummy.updateMatrix();
+      this.coinInstanced.setMatrixAt(i, this._dummy.matrix);
+    }
+    this.coinInstanced.instanceMatrix.needsUpdate = true;
+
     for (const it of this.items) {
       this.scene.remove(it.mesh);
     }
@@ -85,18 +108,17 @@ export class CollectibleManager {
   }
 
   spawnCoin(s, y) {
-    const mesh = new THREE.Mesh(this.coinGeo, this.coinMat);
-    const tr = getPerimeterTransform(s, 0.78);
-    mesh.position.set(tr.x, y, tr.z);
-    this.scene.add(mesh);
-    this.items.push({
-      kind: 'coin',
-      s: wrapS(s),
-      y,
-      mesh,
-      collected: false,
-      phase: this.rng() * Math.PI * 2,
-    });
+    for (let i = 0; i < COIN_POOL_SIZE; i++) {
+      if (!this.coins[i].active) {
+        const c = this.coins[i];
+        c.active = true;
+        c.s = wrapS(s);
+        c.y = y;
+        c.phase = this.rng() * Math.PI * 2;
+        c.rotY = c.phase;
+        return;
+      }
+    }
   }
 
   spawnPowerup(s, y, forcedType = null) {
@@ -211,7 +233,64 @@ export class CollectibleManager {
   }
 
   update(dt, time, player, magnetActive, cullBelowY) {
-    const collected = { coins: 0, powerups: [], checkpoint: null };
+    const collected = this._collectedResult;
+    collected.coins = 0;
+    collected.powerups.length = 0;
+    collected.checkpoint = null;
+
+    let anyCoinDirty = false;
+    for (let i = 0; i < COIN_POOL_SIZE; i++) {
+      const c = this.coins[i];
+      if (!c.active) continue;
+
+      if (c.y < cullBelowY) {
+        c.active = false;
+        this._dummy.position.set(0, -9999, 0);
+        this._dummy.scale.setScalar(0);
+        this._dummy.updateMatrix();
+        this.coinInstanced.setMatrixAt(i, this._dummy.matrix);
+        anyCoinDirty = true;
+        continue;
+      }
+
+      c.rotY += dt * 3.2;
+      const bob = Math.sin(time * 4 + c.phase) * 0.12;
+
+      if (magnetActive) {
+        const ds = shortestSDiff(c.s, player.s);
+        const dy = player.y + 0.5 - c.y;
+        const dist = Math.hypot(ds, dy);
+        if (dist < 6.5 && dist > 0.01) {
+          const pull = Math.min(1, dt * 8.5);
+          c.s = wrapS(c.s + ds * pull);
+          c.y += dy * pull;
+        }
+      }
+
+      const ds = Math.abs(shortestSDiff(player.s, c.s));
+      const dy = Math.abs(player.y + 0.45 - c.y);
+      if (ds < 0.75 && dy < 0.85) {
+        c.active = false;
+        collected.coins += 1;
+        this._dummy.position.set(0, -9999, 0);
+        this._dummy.scale.setScalar(0);
+        this._dummy.updateMatrix();
+        this.coinInstanced.setMatrixAt(i, this._dummy.matrix);
+        anyCoinDirty = true;
+        continue;
+      }
+
+      const tr = getPerimeterTransform(c.s, 0.78);
+      this._dummy.position.set(tr.x, c.y + bob, tr.z);
+      this._dummy.rotation.set(0, c.rotY, 0);
+      this._dummy.scale.setScalar(1);
+      this._dummy.updateMatrix();
+      this.coinInstanced.setMatrixAt(i, this._dummy.matrix);
+      anyCoinDirty = true;
+    }
+    if (anyCoinDirty) {
+      this.coinInstanced.instanceMatrix.needsUpdate = true;
+    }
 
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
@@ -221,33 +300,16 @@ export class CollectibleManager {
         continue;
       }
 
-      it.mesh.rotation.y += dt * (it.kind === 'coin' ? 3.2 : 2.2);
+      it.mesh.rotation.y += dt * 2.2;
       const bob = Math.sin(time * 4 + it.phase) * 0.12;
-
-      // Magnete attira le monete vicine
-      if (it.kind === 'coin' && magnetActive) {
-        const ds = shortestSDiff(it.s, player.s);
-        const dy = player.y + 0.5 - it.y;
-        const dist = Math.hypot(ds, dy);
-        if (dist < 6.5 && dist > 0.01) {
-          const pull = Math.min(1, dt * 8.5);
-          it.s = wrapS(it.s + ds * pull);
-          it.y += dy * pull;
-        }
-      }
-
-      const tr = getPerimeterTransform(it.s, it.kind === 'coin' ? 0.78 : 0.85);
+      const tr = getPerimeterTransform(it.s, 0.85);
       it.mesh.position.set(tr.x, it.y + bob, tr.z);
 
       const ds = Math.abs(shortestSDiff(player.s, it.s));
       const dy = Math.abs(player.y + 0.45 - it.y);
       if (ds < 0.75 && dy < 0.85) {
         it.collected = true;
-        if (it.kind === 'coin') {
-          collected.coins += 1;
-        } else {
-          collected.powerups.push(it.type);
-        }
+        collected.powerups.push(it.type);
       }
     }
 

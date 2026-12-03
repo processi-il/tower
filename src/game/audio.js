@@ -39,6 +39,21 @@ class SoundEngine {
     this.musicStep = 0;
     this.nextStepTime = 0;
     this.musicTimerId = null;
+
+    this.activeVoices = 0;
+    this._lastToneMap = {};
+  }
+
+  suspend() {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  resume() {
+    if (this.ctx && this.ctx.state === 'suspended' && !this.muted) {
+      this.ctx.resume().catch(() => {});
+    }
   }
 
   ensureContext() {
@@ -102,9 +117,16 @@ class SoundEngine {
 
   playTone({ freq = 440, endFreq = null, duration = 0.12, type = 'sine', gain = 0.12 }) {
     if (this.muted || this.sfxVolume <= 0.01) return;
+    if (this.activeVoices >= 8) return;
+    const nowPerf = performance.now();
+    const key = `${type}_${Math.round(freq)}`;
+    if (this._lastToneMap[key] && nowPerf - this._lastToneMap[key] < 40) return;
+    this._lastToneMap[key] = nowPerf;
+
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
 
+    this.activeVoices += 1;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const amp = ctx.createGain();
@@ -117,6 +139,10 @@ class SoundEngine {
 
     amp.gain.setValueAtTime(gain, now);
     amp.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.onended = () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    };
 
     osc.connect(amp);
     amp.connect(this.sfxGain);
