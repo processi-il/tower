@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FACE_WIDTH, PERIMETER, TOWER_HALF, getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
-import { createBrickTexture, createStripeTexture } from './pixelTextures.js';
+import {
+  createBrickTexture,
+  createStripeTexture,
+  createFragileAwningTexture,
+  createBlinkStripeTexture,
+} from './pixelTextures.js';
 import { saveManager, isReducedFlashes } from './save.js';
 
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
@@ -43,6 +48,8 @@ export class PlatformManager {
     this.rng = mulberry32(this.seed);
     this.balconyTex = createBrickTexture('#f1e5d6', 'rgba(0,0,0,0.2)', 2, 1);
     this.awningTexCache = {};
+    this.fragileAwningTex = createFragileAwningTexture('#57534e', '#44403c');
+    this.blinkTex = createBlinkStripeTexture('#0891b2', '#67e8f9');
     this.geoCache = {};
     this.matCache = {};
     this.quality = 'high';
@@ -60,8 +67,8 @@ export class PlatformManager {
     return new THREE.MeshLambertMaterial(rest);
   }
 
-  getBalconyRailGeo(width, depth) {
-    const key = `rail_${width.toFixed(2)}_${depth.toFixed(2)}`;
+  getBalconyRailGeo(width, depth, withProps = false) {
+    const key = `rail_${width.toFixed(2)}_${depth.toFixed(2)}_${withProps ? 1 : 0}`;
     if (!this.geoCache[key]) {
       const parts = [];
       const rail = new THREE.BoxGeometry(width, 0.08, 0.08);
@@ -71,6 +78,34 @@ export class PlatformManager {
         const post = new THREE.BoxGeometry(0.07, 0.38, 0.07);
         post.translate(px, 0.2, depth * 0.44);
         parts.push(post);
+      }
+      if (withProps) {
+        const pot = new THREE.BoxGeometry(0.2, 0.22, 0.2);
+        pot.translate(-width * 0.32, 0.22, -depth * 0.25);
+        parts.push(pot);
+      }
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getAwningScallopGeo(width, depth) {
+    const key = `scallop_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const parts = [];
+      const bar = new THREE.BoxGeometry(width + 0.04, 0.06, 0.1);
+      bar.translate(0, -0.04, depth * 0.54);
+      parts.push(bar);
+      const teeth = Math.max(4, Math.floor(width / 0.35));
+      const tw = (width * 0.92) / teeth;
+      for (let i = 0; i < teeth; i++) {
+        const tx = -width * 0.46 + tw * (i + 0.5);
+        const tooth = new THREE.BoxGeometry(tw * 0.65, 0.09, 0.08);
+        tooth.translate(tx, -0.1, depth * 0.54);
+        parts.push(tooth);
       }
       const merged = mergeGeometries(parts, false);
       parts.forEach((p) => p.dispose());
@@ -376,7 +411,7 @@ export class PlatformManager {
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
         mat = new THREE.MeshStandardMaterial({
-          map: this.getAwningTex('#9ca3af'),
+          map: this.fragileAwningTex,
           color: 0xd6d3d1,
           roughness: 0.95,
         });
@@ -387,6 +422,7 @@ export class PlatformManager {
         mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.25 });
       } else if (type === 'blink') {
         mat = new THREE.MeshStandardMaterial({
+          map: this.blinkTex,
           color: 0x22d3ee,
           emissive: 0x0891b2,
           emissiveIntensity: 0.7,
@@ -443,7 +479,10 @@ export class PlatformManager {
         group.add(meshMain);
 
         const railMat = this.getSharedMat('rail', () => this.makeMat({ color: 0x475569, roughness: 0.5 }));
-        const railMesh = new THREE.Mesh(this.getBalconyRailGeo(width, depth), railMat);
+        const railMesh = new THREE.Mesh(
+          this.getBalconyRailGeo(width, depth, this.quality === 'high' && !isStarter),
+          railMat
+        );
         group.add(railMesh);
       } else if (type === 'awning') {
         const hex = AWNING_COLORS[Math.floor(this.rng() * AWNING_COLORS.length)];
@@ -460,12 +499,11 @@ export class PlatformManager {
         meshMain.receiveShadow = true;
         visualGroup.add(meshMain);
 
-        // Bright elastic trim bar along front edge
+        // Bordo smerlato lungo il fronte della tenda
         const trimMat = this.getSharedMat('awning_trim', () =>
           this.makeMat({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.2 })
         );
-        const trim = new THREE.Mesh(this.getBoxGeo(width + 0.06, 0.09, 0.12), trimMat);
-        trim.position.set(0, -0.06, depth * 0.54);
+        const trim = new THREE.Mesh(this.getAwningScallopGeo(width, depth), trimMat);
         visualGroup.add(trim);
 
         group.add(visualGroup);
@@ -474,7 +512,7 @@ export class PlatformManager {
       } else if (type === 'fragile_awning') {
         const wornMat = this.getSharedMat('fragile_awning', () =>
           this.makeMat({
-            map: this.getAwningTex('#57534e'),
+            map: this.fragileAwningTex,
             color: 0x78716c,
             roughness: 0.95,
           })
@@ -532,6 +570,7 @@ export class PlatformManager {
         extra.blade = blade;
       } else if (type === 'blink') {
         const neonMat = this.makeMat({
+          map: this.blinkTex,
           color: 0x22d3ee,
           emissive: 0x0891b2,
           emissiveIntensity: 0.7,
