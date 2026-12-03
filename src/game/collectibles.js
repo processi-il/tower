@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
 import { getUpgradeLevel } from './economy.js';
+import { createVoxelChest } from './chestModel.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -35,7 +36,17 @@ export class CollectibleManager {
     this.nextCheckpointY = 50;
 
     this._dummy = new THREE.Object3D();
-    this._collectedResult = { coins: 0, powerups: [], checkpoint: null };
+    this._collectedResult = {
+      coins: 0,
+      powerups: [],
+      checkpoint: null,
+      towerChest: null,
+      towerChestSpotted: null,
+    };
+    this.towerChest = null;
+    this.pendingTowerChestY = -1;
+    this.pendingTowerChestType = 'legno';
+    this.towerChestSpawned = false;
 
     // Monete in una singola InstancedMesh (1 draw call)
     this.coinGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12);
@@ -101,10 +112,30 @@ export class CollectibleManager {
       this.scene.remove(f.group);
     }
     this.flags = [];
+    this.removeTowerChest();
     this.rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
     this.nextCoinY = startY + 3.5;
     this.nextPowerupY = startY + 38 + this.rng() * 14;
     this.nextCheckpointY = Math.max(50, Math.ceil((startY + 1) / 50) * 50);
+
+    // Baule raro sulla torre: ~1 partita su 6, mai prima dei 40 m
+    this.towerChestSpawned = false;
+    if (this.rng() < 1 / 6) {
+      this.pendingTowerChestY = Math.max(44, startY + 44) + this.rng() * 65;
+      this.pendingTowerChestType = this.rng() < 0.65 ? 'legno' : 'argento';
+    } else {
+      this.pendingTowerChestY = -1;
+    }
+  }
+
+  removeTowerChest() {
+    if (!this.towerChest) return;
+    this.scene.remove(this.towerChest.mesh);
+    this.towerChest.mesh.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+    this.towerChest = null;
   }
 
   spawnCoin(s, y) {
@@ -175,7 +206,7 @@ export class CollectibleManager {
     });
   }
 
-  ensureGeneratedUpTo(targetY, platforms, mode = 'classic') {
+  ensureGeneratedUpTo(targetY, platforms, mode = 'classic', isDebugRun = false) {
     // Genera monete lungo il percorso principale
     while (this.nextCoinY < targetY) {
       const candidate = platforms.find(
@@ -230,6 +261,39 @@ export class CollectibleManager {
         break;
       }
     }
+
+    // Genera eventuale baule raro sulla torre (solo modalità con ricompense, mai in debug)
+    if (
+      !this.towerChestSpawned &&
+      !isDebugRun &&
+      mode !== 'zen' &&
+      this.pendingTowerChestY > 0 &&
+      targetY >= this.pendingTowerChestY
+    ) {
+      const candidate = platforms.find(
+        (p) =>
+          !p.broken &&
+          p.isMainPath &&
+          p.y >= this.pendingTowerChestY - 3 &&
+          p.y <= this.pendingTowerChestY + 6
+      );
+      if (candidate) {
+        this.towerChestSpawned = true;
+        const type = this.pendingTowerChestType;
+        const model = createVoxelChest(type, 0.56);
+        const y = candidate.y + candidate.topOffset + 0.95;
+        const tr = getPerimeterTransform(candidate.s, 0.85);
+        model.root.position.set(tr.x, y, tr.z);
+        this.scene.add(model.root);
+        this.towerChest = {
+          type,
+          s: candidate.s,
+          y,
+          mesh: model.root,
+          announced: false,
+        };
+      }
+    }
   }
 
   update(dt, time, player, magnetActive, cullBelowY) {
@@ -237,6 +301,8 @@ export class CollectibleManager {
     collected.coins = 0;
     collected.powerups.length = 0;
     collected.checkpoint = null;
+    collected.towerChest = null;
+    collected.towerChestSpotted = null;
 
     let anyCoinDirty = false;
     for (let i = 0; i < COIN_POOL_SIZE; i++) {
@@ -324,6 +390,28 @@ export class CollectibleManager {
         f.activated = true;
         f.flag.material = this.flagMatOn;
         collected.checkpoint = { s: f.s, y: f.y };
+      }
+    }
+
+    if (this.towerChest) {
+      const tc = this.towerChest;
+      if (tc.y < cullBelowY) {
+        this.removeTowerChest();
+      } else {
+        tc.mesh.rotation.y += dt * 1.8;
+        const bob = Math.sin(time * 3.5) * 0.14;
+        const tr = getPerimeterTransform(tc.s, 0.85);
+        tc.mesh.position.set(tr.x, tc.y + bob, tr.z);
+        if (!tc.announced && tc.y < player.y + 8.5) {
+          tc.announced = true;
+          collected.towerChestSpotted = tc.type;
+        }
+        const ds = Math.abs(shortestSDiff(player.s, tc.s));
+        const dy = Math.abs(player.y + 0.45 - tc.y);
+        if (ds < 0.85 && dy < 0.95) {
+          collected.towerChest = tc.type;
+          this.removeTowerChest();
+        }
       }
     }
 

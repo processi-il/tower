@@ -1,5 +1,6 @@
 import { saveManager } from './save.js';
 import { addCoins } from './economy.js';
+import { awardChest } from './chests.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -140,10 +141,11 @@ export function claimDailyChest() {
   const mData = saveManager.data.missions;
   if (mData.chestClaimedDate === today || (mData.chestProgress || 0) < 3) return null;
   mData.chestClaimedDate = today;
-  const bonusCoins = 120;
-  addCoins(bonusCoins);
+  const streak = mData.streak || 1;
+  const chestType = streak > 0 && streak % 7 === 0 ? 'oro' : 'argento';
+  const chestRes = awardChest(chestType);
   saveManager.save();
-  return { coins: bonusCoins };
+  return { chestType, chestRes };
 }
 
 export function hasUnclaimedMissions() {
@@ -220,19 +222,25 @@ export function recordRunProgress(run) {
     if (m.progress >= m.target) completedMissions.push(m);
   }
 
-  // Aggiorna traguardi
+  // Aggiorna traguardi (il livello oro dà un baule Oro)
   const unlockedAchievements = [];
   for (const def of ACHIEVEMENT_DEFS) {
     const { val, tier } = getAchievementProgress(def);
     let newTier = tier;
     while (newTier < 3 && val >= def.tiers[newTier]) {
-      addCoins(def.rewards[newTier]);
+      let chestRes = null;
+      if (newTier === 2 && !run.isDebugRun) {
+        chestRes = awardChest('oro');
+      } else {
+        addCoins(def.rewards[newTier]);
+      }
       newTier += 1;
       unlockedAchievements.push({
         id: def.id,
         title: def.title,
         tier: newTier,
-        reward: def.rewards[newTier - 1],
+        reward: newTier === 3 ? 0 : def.rewards[newTier - 1],
+        chestRes,
       });
     }
     saveManager.data.achievements[def.id] = { tier: newTier, progress: val };

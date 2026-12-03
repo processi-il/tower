@@ -20,7 +20,14 @@ import {
   getShieldDuration,
   getCoinBonusMultiplier,
 } from './economy.js';
-import { markPlayedToday, recordRunProgress } from './missions.js';
+import { markPlayedToday, recordRunProgress, getTodayKey } from './missions.js';
+import {
+  CHEST_TYPES,
+  ensureChestState,
+  addUnlockMeters,
+  awardChest,
+  checkAndAwardHeightMilestones,
+} from './chests.js';
 import { saveManager } from './save.js';
 
 const ADS_ENABLED = false;
@@ -309,6 +316,7 @@ export class Game {
     this.runStartTime = performance.now();
     this.newRecordNotified = false;
     this.powerups = { magnet: 0, shield: 0, rocket: 0, slowmo: 0 };
+    this.collectedTowerChest = null;
     this.lastCheckpoint = null;
     this.checkpointUsed = false;
     this.checkpointOfferTimer = 0;
@@ -348,7 +356,8 @@ export class Game {
     this.collectibleManager.ensureGeneratedUpTo(
       startY + 34,
       this.platformManager.platforms,
-      this.gameMode
+      this.gameMode,
+      this.isDebugRun
     );
     this.syncPlayerMesh();
     this.updateCamera(0.016, true);
@@ -431,6 +440,7 @@ export class Game {
   }
 
   cycleDebugBiome() {
+    this.isDebugRun = true;
     const idx = BIOMES.findIndex((b) => b.id === this.currentBiomeId);
     const nextBiome = BIOMES[(idx + 1) % BIOMES.length];
     this.resetWorld(nextBiome.startHeight);
@@ -484,7 +494,21 @@ export class Game {
     sound.ensureContext();
     if (modeOverride) this.gameMode = modeOverride;
     this.forcedSeed = seedOverride;
+    this.isDebugRun = false;
     this.resetWorld();
+    if (this.gameMode !== 'zen') {
+      const ch = ensureChestState();
+      if (ch.pendingBoosts?.shield > 0) {
+        ch.pendingBoosts.shield -= 1;
+        this.powerups.shield = Math.max(this.powerups.shield, 12);
+        saveManager.save();
+      }
+      if (ch.pendingBoosts?.magnet > 0) {
+        ch.pendingBoosts.magnet -= 1;
+        this.powerups.magnet = Math.max(this.powerups.magnet, 18);
+        saveManager.save();
+      }
+    }
     if (this.ui.gameShell) {
       this.ui.gameShell.scrollLeft = 0;
       this.ui.gameShell.scrollTop = 0;
@@ -643,7 +667,32 @@ export class Game {
       visitedBiomes: Array.from(this.visitedBiomes),
       durationSec,
       mode: this.getActiveBestKey(),
+      isDebugRun: this.isDebugRun,
     });
+
+    let chestProgress = null;
+    const awardedChests = [];
+    if (!this.isDebugRun && this.gameMode !== 'zen') {
+      chestProgress = addUnlockMeters(meters);
+      const msAwards = checkAndAwardHeightMilestones(this.getActiveBestKey(), meters);
+      awardedChests.push(...msAwards);
+
+      if (this.collectedTowerChest) {
+        const res = awardChest(this.collectedTowerChest);
+        if (res) awardedChests.push(res);
+      }
+
+      if (this.isDailyChallenge && meters >= 60) {
+        const today = getTodayKey(0);
+        const dc = saveManager.data.dailyChallenge;
+        if (dc.chestAwardedDate !== today) {
+          dc.chestAwardedDate = today;
+          saveManager.save();
+          const res = awardChest('argento');
+          if (res) awardedChests.push(res);
+        }
+      }
+    }
 
     if (typeof this.onRunFinished === 'function') {
       this.onRunFinished({
@@ -655,6 +704,8 @@ export class Game {
         mode: this.getActiveBestKey(),
         gameMode: this.gameMode,
         progressRes,
+        chestProgress,
+        awardedChests,
       });
     }
 
@@ -1379,7 +1430,8 @@ export class Game {
     this.collectibleManager.ensureGeneratedUpTo(
       aheadY,
       this.platformManager.platforms,
-      this.gameMode
+      this.gameMode,
+      this.isDebugRun
     );
 
     if (this.gameMode !== 'zen') {
@@ -1668,6 +1720,16 @@ export class Game {
       if (picked.checkpoint) {
         this.lastCheckpoint = picked.checkpoint;
         sound.zoneUp();
+      }
+      if (picked.towerChestSpotted) {
+        sound.powerup();
+      }
+      if (picked.towerChest) {
+        this.collectedTowerChest = picked.towerChest;
+        sound.powerup();
+        if (typeof this.onTowerChestCollected === 'function') {
+          this.onTowerChestCollected(picked.towerChest, CHEST_TYPES[picked.towerChest]?.shortName || 'Baule');
+        }
       }
 
       // Ombra proiettata sulla piattaforma sottostante, scia e strisce di velocità
