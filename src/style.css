@@ -1388,21 +1388,37 @@ body {
 /* Armadio 3 colonne + anteprima su piedistallo (C6) */
 .wardrobe-hero {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
+  gap: 8px;
   padding: 10px 12px;
   margin-bottom: var(--sp-3);
   border-radius: var(--r-md);
-  background: radial-gradient(circle at 30% 50%, #1e3a5f, #0f172a);
+  background: radial-gradient(circle at 50% 35%, #1e3a5f, #0f172a);
   border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
+#wardrobe-preview-canvas {
+  width: 120px;
+  height: 120px;
+  max-height: 160px;
+  flex-shrink: 0;
+  display: block;
+}
+
 .wardrobe-hero-info {
-  flex: 1;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  text-align: center;
   gap: 6px;
+}
+
+.wardrobe-hero-info .mini-btn {
+  width: 100%;
+  justify-content: center;
 }
 
 .wardrobe-hero-info strong {
