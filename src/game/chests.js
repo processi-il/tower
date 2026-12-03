@@ -12,7 +12,7 @@ export const RARITIES = ['comune', 'raro', 'epico', 'leggendario'];
 export const RARITY_META = {
   comune: { label: 'Comune', color: '#6ee7b7', dupCoins: 40 },
   raro: { label: 'Raro', color: '#38bdf8', dupCoins: 100 },
-  epico: { label: 'Epico', color: '#a855f7', dupCoins: 250 },
+  epico: { label: 'Epico', color: '#c084fc', dupCoins: 250 },
   leggendario: { label: 'Leggendario', color: '#facc15', dupCoins: 600 },
 };
 
@@ -77,8 +77,8 @@ export const CHEST_TYPES = {
     extraItemChance: 0.35,
     rarityWeights: { comune: 0, raro: 0.55, epico: 0.42, leggendario: 0.03 },
     colorHex: 0xfacc15,
-    trimHex: 0xa855f7,
-    glowCss: '#a855f7',
+    trimHex: 0xc084fc,
+    glowCss: '#c084fc',
     probSummary: [
       { rarity: 'raro', pct: 55 },
       { rarity: 'epico', pct: 42 },

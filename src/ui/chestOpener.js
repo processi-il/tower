@@ -319,9 +319,13 @@ export class ChestOpener {
     const title = isCoins ? `+${rw.amount} Monete` : rw.name;
     const badge = rw.isNew ? `<span class="reward-new-badge">NUOVO!</span>` : '';
     const borderCol = isCoins ? '#facc15' : rar.color;
+    const cbStars = { comune: '★', raro: '★★', epico: '★★★', leggendario: '★★★★' };
+    const rarText = saveManager.data.settings.colorblindMode
+      ? `${cbStars[rw.rarity] || '★'} ${rar.label}`
+      : rar.label;
     const pillHtml = isCoins
       ? `<span class="reward-rar-pill" style="color:#facc15;border-color:#facc15">Monete</span>`
-      : `<span class="reward-rar-pill" style="color:${rar.color};border-color:${rar.color}">${rar.label}</span>`;
+      : `<span class="reward-rar-pill" style="color:${rar.color};border-color:${rar.color}">${rarText}</span>`;
 
     this.cardEl.style.borderColor = borderCol;
     this.cardEl.className = `chest-open-card ${reduced ? 'fade-in' : 'flip-in'}`;

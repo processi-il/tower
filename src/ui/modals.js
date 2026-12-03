@@ -338,6 +338,7 @@ export class ModalManager {
                 : ''
             }
             <strong>${chestOnlyLocked ? '???' : s.name}</strong>
+            ${selected ? '<span class="skin-selected-check" aria-hidden="true">✓</span>' : ''}
             ${statusHtml}
           </button>
         `;

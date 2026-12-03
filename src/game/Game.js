@@ -876,6 +876,14 @@ export class Game {
       shell.scrollLeft = 0;
       shell.scrollTop = 0;
     }
+    const rotateOverlay = document.getElementById('rotate-overlay');
+    if (rotateOverlay) {
+      const isShortLandscape = window.innerHeight < 500 && window.innerWidth > window.innerHeight;
+      rotateOverlay.classList.toggle('hidden', !isShortLandscape);
+      if (isShortLandscape && (this.state === 'playing' || this.state === 'countdown')) {
+        this.pause();
+      }
+    }
     const width = shell.clientWidth;
     const height = shell.clientHeight;
     if (!width || !height) return;
@@ -1834,6 +1842,9 @@ export class Game {
           this.player.vy = 8;
           this.triggerShake(0.22, 0.14);
           sound.shieldBreak();
+          if (saveManager.data.settings.visualSoundCues) {
+            this.onShowToast?.('Scudo rotto!', 1200);
+          }
         } else {
           if (!this.hadHitThisRun) {
             this.hadHitThisRun = true;

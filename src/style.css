@@ -11,8 +11,8 @@
   --bg-outer: #090d16;
   --surface: #111827;
   --surface-elevated: #1e293b;
-  --surface-hud: rgba(15, 23, 42, 0.72);
-  --border-subtle: rgba(255, 255, 255, 0.14);
+  --surface-hud: rgba(15, 23, 42, 0.78);
+  --border-subtle: rgba(148, 163, 184, 0.42);
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
   --primary: #f97316;
@@ -1653,11 +1653,13 @@ body {
   font-size: 13px;
   font-weight: 800;
   box-shadow: var(--shadow-sm);
-  white-space: nowrap;
+  max-width: calc(100% - 32px);
+  white-space: normal;
+  text-align: center;
 }
 
 .thumb-indicator {
-  position: fixed;
+  position: absolute;
   width: 68px;
   height: 68px;
   margin-left: -34px;
@@ -1853,18 +1855,10 @@ body {
   cursor: pointer;
 }
 
-/* Accessibilità: Riduzione effetti */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-#game-shell.reduced-motion *,
-#game-shell.reduced-motion *::before,
-#game-shell.reduced-motion *::after {
+/* Accessibilità: Riduzione effetti (controllata solo da body.reduced-motion) */
+body.reduced-motion *,
+body.reduced-motion *::before,
+body.reduced-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
@@ -2163,14 +2157,14 @@ body {
 }
 
 .chest-slot-name {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
 }
 
 .chest-slot small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-muted);
   display: inline-flex;
   align-items: center;
@@ -2197,7 +2191,7 @@ body {
 
 .chest-slot-ready {
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 12px;
   color: var(--gold);
 }
 
@@ -2206,7 +2200,7 @@ body {
   border-radius: 999px;
   background: var(--surface-elevated);
   border: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--gold);
 }
@@ -2254,7 +2248,7 @@ body {
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid currentColor;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -2324,4 +2318,120 @@ body {
   color: var(--gold);
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
   pointer-events: none;
+}
+
+/* === Accessibilità D4 & D6 === */
+button:focus-visible,
+input:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid #facc15;
+  outline-offset: 2px;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+button:disabled {
+  opacity: 0.58;
+  border: 1.5px dashed rgba(148, 163, 184, 0.6) !important;
+  cursor: not-allowed;
+}
+
+.tab-badge {
+  background: #b91c1c;
+}
+
+.toggle-switch {
+  min-height: 44px;
+  min-width: 56px;
+  background: #334155;
+  border: 2px solid #94a3b8;
+}
+
+.seg-btn,
+.mini-btn,
+.tab-chip,
+.mode-arrow-btn,
+.details-toggle-btn,
+.text-link-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.home-best-label,
+.home-tap-prompt {
+  background: rgba(9, 13, 22, 0.72);
+  padding: 4px 12px;
+  border-radius: 999px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+
+.skin-card {
+  position: relative;
+}
+
+.skin-selected-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hud,
+.home-screen,
+.overlay {
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+}
+
+body.large-text .sheet-body,
+body.large-text .home-screen,
+body.large-text .gameover-card,
+body.large-text .pause-center {
+  font-size: 120%;
+}
+
+body.large-hud .hud-height {
+  font-size: 38px;
+}
+
+body.large-hud .hud-best,
+body.large-hud .hud-coins-pill,
+body.large-hud .zone-chip {
+  font-size: 14px;
+}
+
+.rotate-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: rgba(9, 13, 22, 0.95);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rotate-card {
+  text-align: center;
+  color: var(--text-main);
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+.rotate-ico {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+  color: var(--gold);
 }
