@@ -1,24 +1,29 @@
-// Gestione focus, inert e trappola tastiera per dialoghi modali (WCAG 2.1.2, 2.4.3)
+// Gestione focus, inert e trappola tastiera con stack di dialoghi modali (WCAG 2.1.2, 2.4.3)
 
-const dialogStates = new WeakMap();
+const dialogStack = [];
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+function syncInertLayers() {
+  const shell = document.getElementById('game-shell');
+  if (!shell) return;
+  const topEl = dialogStack.length > 0 ? dialogStack[dialogStack.length - 1].dialogEl : null;
+  for (const child of shell.children) {
+    if (child.id === 'toast-banner') continue;
+    child.inert = topEl ? child !== topEl : false;
+  }
+}
+
 export function openDialogFocus(dialogEl, focusTarget = null) {
   if (!dialogEl) return;
-  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-  const shell = document.getElementById('game-shell');
-  const inertSiblings = [];
-  if (shell) {
-    for (const child of shell.children) {
-      if (child !== dialogEl && child.id !== 'toast-banner' && !child.inert) {
-        child.inert = true;
-        inertSiblings.push(child);
-      }
-    }
+  const existingIdx = dialogStack.findIndex((d) => d.dialogEl === dialogEl);
+  if (existingIdx !== -1) {
+    const old = dialogStack.splice(existingIdx, 1)[0];
+    dialogEl.removeEventListener('keydown', old.onKeyDown);
   }
+
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   const onKeyDown = (e) => {
     if (e.key !== 'Tab') return;
@@ -44,7 +49,8 @@ export function openDialogFocus(dialogEl, focusTarget = null) {
   };
 
   dialogEl.addEventListener('keydown', onKeyDown);
-  dialogStates.set(dialogEl, { prevFocus, inertSiblings, onKeyDown });
+  dialogStack.push({ dialogEl, prevFocus, onKeyDown });
+  syncInertLayers();
 
   requestAnimationFrame(() => {
     const target =
@@ -63,14 +69,12 @@ export function openDialogFocus(dialogEl, focusTarget = null) {
 
 export function closeDialogFocus(dialogEl) {
   if (!dialogEl) return;
-  const state = dialogStates.get(dialogEl);
-  if (!state) return;
-  dialogEl.removeEventListener('keydown', state.onKeyDown);
-  for (const child of state.inertSiblings) {
-    child.inert = false;
-  }
-  dialogStates.delete(dialogEl);
-  if (state.prevFocus && state.prevFocus.isConnected) {
-    requestAnimationFrame(() => state.prevFocus.focus({ preventScroll: true }));
+  const idx = dialogStack.findIndex((d) => d.dialogEl === dialogEl);
+  if (idx === -1) return;
+  const entry = dialogStack.splice(idx, 1)[0];
+  dialogEl.removeEventListener('keydown', entry.onKeyDown);
+  syncInertLayers();
+  if (entry.prevFocus && entry.prevFocus.isConnected) {
+    requestAnimationFrame(() => entry.prevFocus.focus({ preventScroll: true }));
   }
 }

@@ -2360,6 +2360,18 @@ button:disabled {
   min-width: 44px;
 }
 
+.modal-tabs {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tab-chip {
+  padding: 8px 10px;
+  font-size: 12px;
+  flex: 1 1 auto;
+  text-align: center;
+}
+
 .home-best-label,
 .home-tap-prompt {
   background: rgba(9, 13, 22, 0.72);
