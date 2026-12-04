@@ -151,6 +151,8 @@ export class MusicaProcedurale {
 
     this.step = 0;
     this.bar = 0;
+    this.activeLayer = 1;
+    this.biomeFadeBars = 0;
     this.nextStepTime = 0;
     this.timerId = null;
   }
@@ -174,8 +176,9 @@ export class MusicaProcedurale {
     if (biomeId && TRACKS[biomeId] && biomeId !== this.biomeId) {
       if (!this.playing) {
         this.biomeId = biomeId;
-      } else {
+      } else if (this.pendingBiomeId !== biomeId) {
         this.pendingBiomeId = biomeId;
+        this.biomeFadeBars = 2; // dissolvenza su 2 battute
       }
     }
     if (heightMeters !== null) this.heightMeters = heightMeters;
@@ -186,8 +189,9 @@ export class MusicaProcedurale {
 
     // Muffling & volume per pausa / rifugio / rallentatore / home
     const muffled = this.mode === 'paused' || this.alRiparo || this.slowmo;
-    const volScale = this.mode === 'paused' ? 0.3 : this.mode === 'home' ? 0.55 : 1.0;
-    this.motore.setMusicMuffled(muffled, volScale);
+    const baseScale = this.mode === 'paused' ? 0.3 : this.mode === 'home' ? 0.55 : 1.0;
+    const fadeScale = this.biomeFadeBars === 2 ? 0.55 : this.biomeFadeBars === 1 ? 0.78 : 1.0;
+    this.motore.setMusicMuffled(muffled, baseScale * fadeScale);
 
     const shouldPlay =
       !this.motore.muted &&
@@ -195,7 +199,9 @@ export class MusicaProcedurale {
       (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'home' || this.mode === 'chest');
 
     if (shouldPlay && !this.playing) {
-      this.start();
+      if (this.motore.ctx || this.mode === 'playing') {
+        this.start();
+      }
     } else if (!shouldPlay && this.playing) {
       this.stop();
     }
@@ -221,8 +227,12 @@ export class MusicaProcedurale {
   _tick() {
     if (!this.playing || !this.motore.ctx || this.motore.muted) return;
     if (this.motore.ctx.state !== 'running') return;
+    const now = this.motore.ctx.currentTime;
+    if (this.nextStepTime < now - 0.05) {
+      this.nextStepTime = now + 0.02;
+    }
     const lookahead = 0.12;
-    while (this.nextStepTime < this.motore.ctx.currentTime + lookahead) {
+    while (this.nextStepTime < now + lookahead) {
       this._scheduleStep(this.nextStepTime);
       const trackId =
         this.mode === 'home' ? 'home' : this.mode === 'chest' ? 'chest_opening' : this.biomeId;
@@ -234,9 +244,13 @@ export class MusicaProcedurale {
       this.step = (this.step + 1) % 16;
       if (this.step === 0) {
         this.bar = (this.bar + 1) % 8;
+        this.activeLayer = this.layer; // cambio strato a tempo di battuta
         if (this.pendingBiomeId) {
           this.biomeId = this.pendingBiomeId;
           this.pendingBiomeId = null;
+        }
+        if (this.biomeFadeBars > 0) {
+          this.biomeFadeBars -= 1;
         }
         if (this.bar === 0) {
           // Aggiorna accelerazione con la quota solo al cambio frase (max +15%)
@@ -279,7 +293,7 @@ export class MusicaProcedurale {
       }
     }
 
-    if (this.step % 4 === 0 || (this.layer >= 2 && this.step % 4 === 2)) {
+    if (this.step % 4 === 0 || (this.activeLayer >= 2 && this.step % 4 === 2)) {
       const bassFreq = chord[0] * 0.5;
       synthTone(ctx, dest, t, {
         freq: bassFreq,
@@ -294,9 +308,9 @@ export class MusicaProcedurale {
     }
 
     // Strato 2: Batteria (cassa, rullante, charleston filtrato), disattivata in Home e al riparo nel Rifugio
-    const playDrums = this.mode === 'playing' && this.layer >= 2 && !this.alRiparo;
+    const playDrums = this.mode === 'playing' && this.activeLayer >= 2 && !this.alRiparo;
     if (playDrums && this.motore.noiseBuffer) {
-      if (this.step === 0 || this.step === 8 || (this.layer >= 3 && this.step === 10)) {
+      if (this.step === 0 || this.step === 8 || (this.activeLayer >= 3 && this.step === 10)) {
         // Cassa
         synthTone(ctx, dest, t, {
           freq: 115,
@@ -322,7 +336,7 @@ export class MusicaProcedurale {
           peak: 0.15,
         });
       }
-      if (this.step % 2 === 1 || this.layer >= 3) {
+      if (this.step % 2 === 1 || this.activeLayer >= 3) {
         // Charleston morbido da rumore passa-alto
         synthNoise(ctx, dest, this.motore.noiseBuffer, t, {
           filterType: 'highpass',
@@ -341,7 +355,7 @@ export class MusicaProcedurale {
     const playMel =
       this.mode === 'home' ||
       this.mode === 'chest' ||
-      (this.mode === 'playing' && (this.layer >= 3 || (this.layer === 2 && this.bar % 2 === 0)));
+      (this.mode === 'playing' && (this.activeLayer >= 3 || (this.activeLayer === 2 && this.bar % 2 === 0)));
     const note = melody[this.step];
     if (playMel && note > 0) {
       // Piccola variazione deterministica sulla battuta B o passo 14

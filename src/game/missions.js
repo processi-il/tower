@@ -107,7 +107,8 @@ export function ensureDailyState() {
 
 export function getStreakRewardForDay(day) {
   const table = [20, 30, 40, 55, 70, 90, 120];
-  return table[Math.min(6, Math.max(0, day - 1))];
+  const idx = day > 0 ? (day - 1) % 7 : 0;
+  return table[idx];
 }
 
 export function markPlayedToday() {
@@ -116,7 +117,7 @@ export function markPlayedToday() {
   const mData = saveManager.data.missions;
   if (mData.lastPlayDate !== today) {
     mData.lastPlayDate = today;
-    mData.streak = Math.min(7, (mData.streak || 0) + 1);
+    mData.streak = (mData.streak || 0) + 1;
     const bonus = getStreakRewardForDay(mData.streak);
     addCoins(bonus);
     saveManager.save();

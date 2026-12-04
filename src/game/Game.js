@@ -6,7 +6,20 @@ import { AmbientManager } from './ambient.js';
 import { HazardManager } from './hazards.js';
 import { createVoxelPlayer, animateVoxelPlayer } from './playerModel.js';
 import { applySkinToRig } from './skins.js';
-import { getPerimeterTransform, shortestSDiff, wrapS, FACE_WIDTH, PERIMETER, TOWER_HALF } from './towerMath.js';
+import {
+  getPerimeterTransform,
+  getPerimeterTransformInto,
+  shortestSDiff,
+  wrapS,
+  FACE_WIDTH,
+  PERIMETER,
+  TOWER_HALF,
+  GRAVITY,
+  JUMP_VEL,
+  REFUGE_SIDE_MARGIN,
+  setRefugePlayerHeight,
+  altezzaRifugio,
+} from './towerMath.js';
 import { sound } from './audio.js';
 import { icon } from '../ui/icons.js';
 import { openDialogFocus, closeDialogFocus, resetDialogStack, getDialogStackIds } from '../ui/a11yDialog.js';
@@ -31,13 +44,12 @@ import {
   mulberry32,
 } from './chests.js';
 import { saveManager, isReducedMotion, isReducedFlashes } from './save.js';
+import { setGlobalTextureAnisotropy } from './pixelTextures.js';
 
 const ADS_ENABLED = false;
 const CHECKPOINT_COST = 100;
 
-const GRAVITY = -32.0;
 const MOVE_SPEED = 7.2;
-const JUMP_VEL = 13.8;
 const CORNER_KICK_VEL = 12.8;
 const AWNING_BOUNCE_VEL = 17.8;
 const FAN_BOOST_VEL = 20.5;
@@ -89,8 +101,17 @@ export class Game {
           : Math.min(window.devicePixelRatio, 2)
     );
     this.renderer.shadowMap.enabled = initialQuality !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type =
+      initialQuality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = initialQuality === 'high';
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    setGlobalTextureAnisotropy(
+      initialQuality === 'low' ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy())
+    );
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.envMapCache = {};
 
     this.contextLost = false;
     this.contextLostOverlay = document.getElementById('context-lost-overlay');
@@ -134,6 +155,13 @@ export class Game {
     this.collectibleManager = new CollectibleManager(this.scene);
     this.playerRig = createVoxelPlayer();
     this.playerRig.root.scale.setScalar(1.15);
+    // Calcola una volta l'altezza del personaggio con Box3 (incluso allungamento in salto)
+    this.playerRig.bodyPivot.scale.set(0.9, 1.25, 0.9);
+    this.playerRig.root.updateMatrixWorld(true);
+    const playerBox = new THREE.Box3().setFromObject(this.playerRig.root);
+    const measuredH = playerBox.max.y - playerBox.min.y;
+    this.playerRig.bodyPivot.scale.set(1, 1, 1);
+    setRefugePlayerHeight(Math.max(1.45, measuredH));
     applySkinToRig(this.playerRig, saveManager.data.collection.equippedSkin);
     this.playerMesh = this.playerRig.root;
     this.scene.add(this.playerMesh);
@@ -209,6 +237,18 @@ export class Game {
     this._frameCounter = 0;
     this._lastMenuRender = 0;
     this._loopActive = true;
+    this._onRefugeBlock = this.handleRefugeBlock.bind(this);
+    this._onHazardImpact = this.handleHazardImpact.bind(this);
+    this._tmpPlayerTr = {};
+    this._musicState = {
+      mode: 'home',
+      biomeId: 'balconies',
+      heightMeters: 0,
+      layer: 1,
+      tension: false,
+      alRiparo: false,
+      slowmo: false,
+    };
 
     this.precompileShaders();
     this.resetWorld();
@@ -226,14 +266,41 @@ export class Game {
   }
 
   precompileShaders() {
-    // Precompila i materiali principali (inclusi blink e ice_glass) per evitare scatti in partita
+    // Precompila i materiali principali (inclusi blink, ice_glass e tutte le varianti Rifugio)
     this.towerBuilder.ensureGeneratedUpTo(16, -16);
     this.platformManager.spawnPlatform({ s: 3, y: 1, width: 2.2, type: 'blink', isMainPath: false });
     this.platformManager.spawnPlatform({ s: 9, y: 1, width: 2.2, type: 'ice_glass', isMainPath: false });
     this.platformManager.spawnPlatform({ s: 15, y: 1, width: 2.2, type: 'awning', isMainPath: false });
     this.platformManager.spawnPlatform({ s: 21, y: 1, width: 2.2, type: 'fan', isMainPath: false });
-    this.platformManager.spawnPlatform({ s: 3, y: 5, width: 4.5, type: 'balcony', isRest: true, isMainPath: false });
+    for (let i = 0; i < BIOMES.length; i++) {
+      this.platformManager.spawnPlatform({
+        s: 3 + (i % 4) * 6,
+        y: BIOMES[i].startHeight + 2,
+        width: 4.5,
+        type: 'balcony',
+        isRest: true,
+        isMainPath: false,
+      });
+    }
     this.renderer.compile(this.scene, this.camera);
+  }
+
+  getBiomeEnvMap(biome) {
+    if (!this.envMapCache[biome.id]) {
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(biome.skyBottom);
+      const topOrb = new THREE.Mesh(
+        new THREE.BoxGeometry(10, 4, 10),
+        new THREE.MeshBasicMaterial({ color: biome.skyTop })
+      );
+      topOrb.position.y = 6;
+      envScene.add(topOrb);
+      const rt = this.pmremGenerator.fromScene(envScene, 0.04);
+      topOrb.geometry.dispose();
+      topOrb.material.dispose();
+      this.envMapCache[biome.id] = rt.texture;
+    }
+    return this.envMapCache[biome.id];
   }
 
   setupLights() {
@@ -252,6 +319,7 @@ export class Game {
     dir.shadow.camera.near = 1;
     dir.shadow.camera.far = 60;
     dir.shadow.bias = -0.0005;
+    dir.shadow.normalBias = 0.02;
     this.scene.add(dir);
     this.scene.add(dir.target);
     this.dirLight = dir;
@@ -289,6 +357,8 @@ export class Game {
     this.player = {
       s: 3.0,
       y: startY + 0.15,
+      prevS: 3.0,
+      prevY: startY + 0.15,
       vs: 0,
       vy: 0,
       facing: 1,
@@ -300,6 +370,7 @@ export class Game {
       autoJumpDelay: 0.4,
       lastLandedPlat: null,
       alRiparo: false,
+      refugeExitTimer: 0,
       lastPlatType: 'balcony',
       cornerKickAvailable: true,
       isBoosted: false,
@@ -327,6 +398,8 @@ export class Game {
     this.runStartTime = performance.now();
     this.newRecordNotified = false;
     this.powerups = { magnet: 0, shield: 0, rocket: 0, slowmo: 0 };
+    this.renderPlayerS = 3.0;
+    this.renderPlayerY = startY + 0.15;
     this.rocketTarget = null;
     this.rocketTargetSearched = false;
     this.collectedTowerChest = null;
@@ -460,6 +533,17 @@ export class Game {
     }
   }
 
+  handleRefugeBlock(hS, domeTop, h) {
+    const col = h?.colorHex ?? 0xf59e0b;
+    this.particleManager.spawnRefugeImpact(hS, domeTop, col, !isReducedFlashes());
+    sound.refugeBlock();
+  }
+
+  handleHazardImpact(hS, hY, h) {
+    const col = h?.colorHex ?? 0xf59e0b;
+    this.particleManager.spawnFragileFragments(hS, hY, col);
+  }
+
   cycleDebugBiome() {
     this.isDebugRun = true;
     const idx = BIOMES.findIndex((b) => b.id === this.currentBiomeId);
@@ -479,6 +563,47 @@ export class Game {
     this.ui.zoneBannerHint.textContent = nextBiome.hint;
     this.ui.zoneBanner.classList.remove('hidden');
     this.bannerTimer = 3.0;
+  }
+
+  debugTeleportNextRefuge() {
+    this.isDebugRun = true;
+    const p = this.player;
+    let target = this.platformManager.platforms.find((pl) => pl.isRest && !pl.broken && pl.y > p.y + 0.5);
+    let ahead = Math.max(this.maxHeight, p.y) + 40;
+    let guard = 0;
+    while (!target && guard < 10) {
+      this.platformManager.ensureGeneratedUpTo(ahead, getBiomeForHeight);
+      target = this.platformManager.platforms.find((pl) => pl.isRest && !pl.broken && pl.y > p.y + 0.5);
+      ahead += 40;
+      guard++;
+    }
+    if (!target) return null;
+    this.towerBuilder.ensureGeneratedUpTo(target.y + 36, target.y - 24);
+    this.collectibleManager.ensureGeneratedUpTo(
+      target.y + 36,
+      this.platformManager.platforms,
+      this.gameMode,
+      this.isDebugRun,
+      this.maxLives
+    );
+    p.s = target.s;
+    p.y = target.y + target.topOffset + 0.05;
+    p.vx = 0;
+    p.vy = 0;
+    p.grounded = true;
+    p.standingPlat = target;
+    p.lastLandedPlat = target;
+    p.alRiparo = true;
+    p.refugeExitTimer = 0;
+    if (p.y > this.maxHeight) this.maxHeight = p.y;
+    const tr = getPerimeterTransform(p.s, 0.78);
+    this.cameraAngle = Math.atan2(tr.nx, tr.nz);
+    this.cameraY = p.y + 2.4;
+    return target;
+  }
+
+  setDebugShowRefugeZone(enabled) {
+    this.platformManager.setDebugShowRefugeZone(enabled);
   }
 
   clearInputs() {
@@ -581,14 +706,10 @@ export class Game {
     this.state = 'checkpoint_offer';
     this.pendingCheckpointReason = { title, desc };
     this.clearInputs();
-    sound.pauseSound();
     sound.setMusicState({ mode: 'paused' });
     if (this.ui.checkpointTitle) {
       const cpMeters = Math.max(50, Math.round(this.lastCheckpoint.y / 50) * 50);
       this.ui.checkpointTitle.textContent = `CONTINUA DA ${cpMeters} m?`;
-    }
-    if (this.ui.checkpointCountdown) {
-      this.ui.checkpointCountdown.classList.add('hidden');
     }
     if (this.ui.checkpointPayBtn) {
       const canAfford = getCoins() >= CHECKPOINT_COST;
@@ -616,34 +737,83 @@ export class Game {
     this.combo = 0;
     this.lastComboPlatId = null;
     this.lastComboPlatY = this.lastCheckpoint.y;
+
+    // Azzera stato razzo al continua checkpoint
+    if (this.rocketTarget) {
+      this.platformManager.clearLandingPadRing(this.rocketTarget);
+      this.rocketTarget = null;
+    }
+    this.player.rocketProtected = false;
+    this.powerups.rocket = 0;
+
     const cpS = this.lastCheckpoint.s;
     const cpTopY = this.lastCheckpoint.y;
-    const hasPlat = this.platformManager.platforms.some(
+    const existingPlat = this.platformManager.platforms.find(
       (pl) =>
         !pl.broken &&
         Math.abs(pl.y + pl.topOffset - cpTopY) < 0.6 &&
         Math.abs(shortestSDiff(pl.s, cpS)) <= pl.halfWidth + 0.4
     );
-    if (!hasPlat) {
+    let targetS = cpS;
+    let targetTopY = cpTopY;
+    if (!existingPlat) {
       const width = 3.6;
       const halfWidth = width * 0.5;
+      const baseSpawnY = Math.max(0, cpTopY - 0.2);
+      const sOffsets = [0, 1.2, -1.2, 2.4, -2.4];
       let spawnS = this.platformManager.clampInsideFace(cpS, halfWidth);
-      let spawnY = Math.max(0, cpTopY - 0.14);
-      let tries = 0;
-      while (!this.platformManager.spazioLibero(spawnS, spawnY, halfWidth) && tries < 6) {
-        spawnY += 0.4;
-        tries++;
+      let spawnY = baseSpawnY;
+      let foundSpace = false;
+
+      // Prova prima spostamenti in s
+      for (const off of sOffsets) {
+        const candS = this.platformManager.clampInsideFace(wrapS(cpS + off), halfWidth);
+        if (this.platformManager.spazioLibero(candS, spawnY, halfWidth)) {
+          spawnS = candS;
+          foundSpace = true;
+          break;
+        }
       }
-      this.platformManager.spawnPlatform({
+
+      // Se ancora occupato, rimuovi piattaforme non di percorso che invadono la zona
+      if (!foundSpace) {
+        const plats = this.platformManager.platforms;
+        for (let i = plats.length - 1; i >= 0; i--) {
+          const pl = plats[i];
+          if (!pl.isMainPath && !pl.isStarter && Math.abs(pl.y - spawnY) < 1.65) {
+            this.scene.remove(pl.group);
+            this.platformManager.disposeGroup(pl.group);
+            plats.splice(i, 1);
+          }
+        }
+        if (!this.platformManager.spazioLibero(spawnS, spawnY, halfWidth)) {
+          let tries = 0;
+          while (!this.platformManager.spazioLibero(spawnS, spawnY, halfWidth) && tries < 6) {
+            spawnY += 0.4;
+            tries++;
+          }
+        }
+      }
+
+      const spawned = this.platformManager.spawnPlatform({
         s: spawnS,
         y: spawnY,
         width,
         type: 'balcony',
         isRest: true,
       });
+      targetS = spawned.s;
+      targetTopY = spawned.y + spawned.topOffset;
+    } else {
+      targetS = existingPlat.s;
+      targetTopY = existingPlat.y + existingPlat.topOffset;
     }
-    this.player.s = cpS;
-    this.player.y = cpTopY + 0.35;
+    this.player.s = targetS;
+    this.player.y = targetTopY + 0.05;
+    this.player.prevS = targetS;
+    this.player.prevY = this.player.y;
+    this.renderPlayerS = targetS;
+    this.renderPlayerY = this.player.y;
     this.player.vs = 0;
     this.player.vy = 0;
     this.player.grounded = false;
@@ -668,11 +838,12 @@ export class Game {
     this.chiudiTuttiGliOverlay();
     const reason = this.pendingCheckpointReason || {};
     this.checkpointUsed = true;
+    this.state = 'playing';
     this.gameOver(reason.title, reason.desc);
   }
 
   gameOver(title = 'CADUTO!', desc = 'Sei caduto giù dalla torre. Riprova a salire ancora più in alto!') {
-    if (this.state === 'dying' || this.state === 'gameover') return;
+    if (this.state === 'dying' || this.state === 'gameover' || this.state === 'checkpoint_offer') return;
     if (
       !this.checkpointUsed &&
       this.lastCheckpoint &&
@@ -688,7 +859,6 @@ export class Game {
     this.deathTimer = 0.6;
     this.pendingGameOver = { title, desc };
     this.clearInputs();
-    sound.pauseSound();
     sound.setMusicState({ mode: 'paused' });
     this.player.vy = 6.5;
     this.player.grounded = false;
@@ -1093,10 +1263,14 @@ export class Game {
       this.powerups.shield = getShieldDuration();
     } else if (type === 'rocket') {
       sound.rocketStart();
+      if (this.rocketTarget) {
+        this.platformManager.clearLandingPadRing(this.rocketTarget);
+        this.rocketTarget = null;
+      }
       this.powerups.rocket = 2.6;
       this.player.rocketProtected = true;
-      this.rocketTarget = null;
       this.rocketTargetSearched = false;
+      this.rocketRescueUsed = false;
       this.fovBoost = 6.0;
     } else if (type === 'slowmo') {
       sound.slowmoStart();
@@ -1110,7 +1284,10 @@ export class Game {
     applySkinToRig(this.playerRig, saveManager.data.collection.equippedSkin);
   }
 
-  setGraphicsQuality(q) {
+  setGraphicsQuality(q, isManual = true) {
+    if (isManual) {
+      this.onManualQualityChange?.();
+    }
     this.graphicsQuality = q;
     saveManager.data.settings.graphicsQuality = q;
     saveManager.save();
@@ -1119,7 +1296,17 @@ export class Game {
     this.towerBuilder.setQuality(q);
     this.ambientManager.setQuality(q);
     this.renderer.shadowMap.enabled = q !== 'low';
+    this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = q === 'high';
+    setGlobalTextureAnisotropy(
+      q === 'low' ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy())
+    );
+    if (q === 'low') {
+      this.scene.environment = null;
+    } else if (this.currentBiomeId) {
+      const b = BIOMES.find((x) => x.id === this.currentBiomeId) || BIOMES[0];
+      this.scene.environment = this.getBiomeEnvMap(b);
+    }
     const mapSize = q === 'high' ? 1024 : 512;
     if (this.dirLight && this.dirLight.shadow.mapSize.width !== mapSize) {
       this.dirLight.shadow.mapSize.set(mapSize, mapSize);
@@ -1162,7 +1349,16 @@ export class Game {
     this.skyTopColor.lerp(this._tmpSkyTop, t);
     this.skyBottomColor.lerp(this._tmpSkyBottom, t);
     this.scene.fog.color.copy(this.skyBottomColor);
+    if (this.scene.fog.isFogExp2) {
+      this.scene.fog.density = 0.012 + Math.min(0.006, heightMeters / 50000);
+    }
     this.ambientManager.setSkyColors(this.skyTopColor, this.skyBottomColor);
+
+    if (this.graphicsQuality !== 'low') {
+      this.scene.environment = this.getBiomeEnvMap(biome);
+    } else {
+      this.scene.environment = null;
+    }
 
     const topHex = this.skyTopColor.getHexString();
     const bottomHex = this.skyBottomColor.getHexString();
@@ -1172,14 +1368,29 @@ export class Game {
       this.ui.gameShell.style.background = `linear-gradient(180deg, #${topHex} 0%, #${bottomHex} 100%)`;
     }
 
-    this._tmpDirColor.setHex(
-      biome.id === 'awnings'
-        ? 0xffedd5
-        : biome.id === 'neon' || biome.id === 'stratosphere'
-          ? 0xc7d2fe
-          : 0xffffff
-    );
+    const dirHex =
+      biome.id === 'balconies'
+        ? 0xfff1e0
+        : biome.id === 'awnings'
+          ? 0xffedd5
+          : biome.id === 'industrial'
+            ? 0xffffff
+            : biome.id === 'neon'
+              ? 0xd8b4fe
+              : biome.id === 'stratosphere'
+                ? 0xc7d2fe
+                : biome.id === 'storm'
+                  ? 0x93c5fd
+                  : biome.id === 'volcano'
+                    ? 0xfdba74
+                    : 0xecfccb;
+    this._tmpDirColor.setHex(dirHex);
     this.dirLight.color.lerp(this._tmpDirColor, t);
+    const targetDirInt =
+      biome.id === 'industrial' ? 1.25 : biome.id === 'volcano' ? 1.05 : biome.id === 'storm' ? 0.95 : 1.15;
+    this.dirLight.intensity = THREE.MathUtils.lerp(this.dirLight.intensity, targetDirInt, t);
+    const targetExp = biome.id === 'neon' || biome.id === 'stratosphere' ? 1.12 : 1.04;
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(this.renderer.toneMappingExposure, targetExp, t);
     this.hemiLight.color.lerp(this.skyBottomColor, t * 0.5);
   }
 
@@ -1259,6 +1470,15 @@ export class Game {
       ) {
         const guideSpeed = Math.min(MOVE_SPEED * 0.6, Math.abs(diffS) * 4.0) * dirToTarget;
         targetVs += guideSpeed;
+      } else if (
+        this.powerups.rocket <= 0 &&
+        !p.grounded &&
+        p.vy < -1.0 &&
+        !this.rocketRescueUsed &&
+        Math.abs(diffS) > this.rocketTarget.halfWidth + 0.6 &&
+        p.y > this.rocketTarget.y + 1.2
+      ) {
+        this.ensureRocketRescuePad();
       }
     }
     const onIce = p.grounded && p.standingPlat && p.standingPlat.type === 'ice_glass';
@@ -1505,17 +1725,34 @@ export class Game {
       p.spin = Math.max(0, p.spin - dt * 16);
     }
 
-    // Aggiorna stato Rifugio (alRiparo) senza allocazioni
+    // Aggiorna stato Rifugio (alRiparo) con isteresi 0,1 s e senza allocazioni
     const rp = p.lastLandedPlat;
     const wasAlRiparo = p.alRiparo;
-    p.alRiparo = Boolean(
-      rp &&
-        rp.isRest &&
-        !rp.broken &&
-        Math.abs(shortestSDiff(p.s, rp.s)) <= rp.halfWidth + 0.3 &&
+    let inRefugeZone = false;
+    if (rp && rp.isRest && !rp.broken) {
+      const refugeH = rp.refugeHeight || altezzaRifugio(getBiomeForHeight(rp.y).gravityScale);
+      inRefugeZone =
+        Math.abs(shortestSDiff(p.s, rp.s)) <= rp.halfWidth + REFUGE_SIDE_MARGIN &&
         p.y >= rp.y + rp.topOffset - 0.3 &&
-        p.y <= rp.y + rp.topOffset + 3.4
-    );
+        p.y <= rp.y + rp.topOffset + refugeH;
+    }
+    if (inRefugeZone) {
+      p.alRiparo = true;
+      p.refugeExitTimer = 0;
+    } else if (p.alRiparo) {
+      if (!rp || rp.broken || rp.y + rp.topOffset - p.y > 0.6) {
+        p.alRiparo = false;
+        p.refugeExitTimer = 0;
+      } else {
+        p.refugeExitTimer += dt;
+        if (p.refugeExitTimer > 0.1) {
+          p.alRiparo = false;
+          p.refugeExitTimer = 0;
+        }
+      }
+    } else {
+      p.refugeExitTimer = 0;
+    }
     if (p.alRiparo && !wasAlRiparo) {
       sound.refugeEnter();
       if (!saveManager.data.settings.refugeTutorialSeen) {
@@ -1535,7 +1772,7 @@ export class Game {
     // Generate infinite tower ahead
     const aheadY = Math.max(this.maxHeight, p.y) + 36;
     const cullBelowY = this.cameraY - 24;
-    this.towerBuilder.ensureGeneratedUpTo(aheadY, cullBelowY);
+    this.towerBuilder.ensureGeneratedUpTo(aheadY, cullBelowY, 1);
     this.platformManager.ensureGeneratedUpTo(aheadY, getBiomeForHeight);
     this.collectibleManager.ensureGeneratedUpTo(
       aheadY,
@@ -1556,6 +1793,51 @@ export class Game {
         this.trySpawnValidBarricade(this.lastBarricadeY, bBiome.id);
       }
     }
+  }
+
+  clearBarricadesNear(s, y, halfWidth) {
+    const hz = this.hazardManager.hazards;
+    for (let i = hz.length - 1; i >= 0; i--) {
+      const h = hz[i];
+      if (h.kind !== 'barricade') continue;
+      if (
+        h.y >= y - 0.5 &&
+        h.y <= y + 2.2 &&
+        Math.abs(shortestSDiff(h.s, s)) < halfWidth + h.halfWidth + 0.6
+      ) {
+        this.hazardManager.disposeHazard(h);
+        hz.splice(i, 1);
+      }
+    }
+  }
+
+  ensureRocketRescuePad() {
+    this.rocketRescueUsed = true;
+    const p = this.player;
+    const oldTarget = this.rocketTarget;
+    const padW = 3.2;
+    const padHalf = padW * 0.5;
+    const predS = wrapS(p.s + p.vs * 0.25);
+    const padS = this.platformManager.clampInsideFace(predS, padHalf);
+    let padY = Math.max(oldTarget ? oldTarget.y - 1.4 : p.y - 2.4, p.y - 2.2);
+    for (let t = 0; t < 4; t++) {
+      if (this.platformManager.spazioLibero(padS, padY, padHalf)) break;
+      padY -= 0.4;
+    }
+    if (!this.platformManager.spazioLibero(padS, padY, padHalf)) return;
+    const rescue = this.platformManager.spawnPlatform({
+      s: padS,
+      y: padY,
+      width: padW,
+      type: 'balcony',
+      isMainPath: true,
+    });
+    this.clearBarricadesNear(rescue.s, rescue.y, rescue.halfWidth);
+    if (oldTarget) {
+      this.platformManager.clearLandingPadRing(oldTarget);
+    }
+    this.platformManager.convertToLandingPad(rescue);
+    this.rocketTarget = rescue;
   }
 
   prepareRocketLanding() {
@@ -1616,19 +1898,21 @@ export class Game {
           const bridgeS = this.platformManager.clampInsideFace(wrapS(best.s + ds * 0.5), 1.2);
           const bridgeY = best.y + dy * 0.5;
           if (this.platformManager.spazioLibero(bridgeS, bridgeY, 1.2)) {
-            this.platformManager.spawnPlatform({
+            const bridge = this.platformManager.spawnPlatform({
               s: bridgeS,
               y: bridgeY,
               width: 2.4,
               type: 'balcony',
               isMainPath: true,
             });
+            this.clearBarricadesNear(bridge.s, bridge.y, bridge.halfWidth);
           }
         }
       }
     }
 
     this.platformManager.convertToLandingPad(best);
+    this.clearBarricadesNear(best.s, best.y, best.halfWidth);
     this.rocketTarget = best;
     sound.rocketEnd();
   }
@@ -1686,8 +1970,10 @@ export class Game {
   }
 
   syncPlayerMesh(dt = 0.016) {
-    const tr = getPerimeterTransform(this.player.s, 0.78);
-    this.playerMesh.position.set(tr.x, this.player.y, tr.z);
+    const drawS = this.renderPlayerS ?? this.player.s;
+    const drawY = this.renderPlayerY ?? this.player.y;
+    const tr = getPerimeterTransformInto(drawS, 0.78, this._tmpPlayerTr);
+    this.playerMesh.position.set(tr.x, drawY, tr.z);
     const targetYaw = this.player.facing > 0 ? 0 : Math.PI;
     if (this.playerVisualYaw === undefined) this.playerVisualYaw = targetYaw;
     const yawDiff = shortestAngle(targetYaw - this.playerVisualYaw);
@@ -1722,17 +2008,20 @@ export class Game {
       vy: this.player.vy,
       squash: this.player.squash,
       spin: this.player.spin,
+      moveDir: this.player.vs * this.player.facing,
     });
   }
 
   updateCamera(dt, snap = false) {
-    const baseAngle = (wrapS(this.player.s) / PERIMETER) * Math.PI * 2 + ANGLE_ZERO;
+    const drawS = this.renderPlayerS ?? this.player.s;
+    const drawY = this.renderPlayerY ?? this.player.y;
+    const baseAngle = (wrapS(drawS) / PERIMETER) * Math.PI * 2 + ANGLE_ZERO;
     if (snap) {
       this.smoothVs = this.player.vs;
       const lookAhead = (this.smoothVs / MOVE_SPEED) * CAMERA_LOOK_AHEAD;
       this.cameraAngle = baseAngle + CAMERA_LATERAL_BIAS + lookAhead;
       this.cameraAngVel = 0;
-      this.cameraY = Math.max(this.cameraY ?? 0, this.player.y + 1.2);
+      this.cameraY = Math.max(this.cameraY ?? 0, drawY + 1.2);
       this.cameraMaxY = Math.max(this.cameraMaxY ?? 0, this.cameraY);
       this.cameraYVel = 0;
       this.cameraAngVelDeg = 0;
@@ -1751,21 +2040,16 @@ export class Game {
       this.cameraAngle += this.cameraAngVel * safeDt;
       this.cameraAngVelDeg = Math.abs(shortestAngle(this.cameraAngle - prevAngle) / safeDt) * (180 / Math.PI);
 
-      const desiredY = this.player.y + 1.2;
+      const desiredY = drawY + 1.2;
       this.cameraMaxY = Math.max(this.cameraMaxY ?? this.cameraY, desiredY);
       const minCamY = Math.max(0, this.cameraMaxY - 3.0);
       const targetCamY = Math.max(minCamY, desiredY);
-      if (targetCamY >= this.cameraY) {
-        const errY = targetCamY - this.cameraY;
-        this.cameraYVel =
-          (this.cameraYVel ?? 0) +
-          (CAMERA_Y_SPRING_K * CAMERA_Y_SPRING_K * errY - 2 * CAMERA_Y_SPRING_K * (this.cameraYVel ?? 0)) * safeDt;
-        const nextCamY = this.cameraY + this.cameraYVel * safeDt;
-        this.cameraY = nextCamY > this.cameraY ? nextCamY : this.cameraY;
-      } else {
-        this.cameraYVel = 0;
-        this.cameraY = Math.max(targetCamY, this.cameraY - safeDt * 3.5);
-      }
+      // Molla smorzata unica in entrambe le direzioni verticali
+      const errY = targetCamY - this.cameraY;
+      this.cameraYVel =
+        (this.cameraYVel ?? 0) +
+        (CAMERA_Y_SPRING_K * CAMERA_Y_SPRING_K * errY - 2 * CAMERA_Y_SPRING_K * (this.cameraYVel ?? 0)) * safeDt;
+      this.cameraY = Math.max(minCamY, this.cameraY + this.cameraYVel * safeDt);
     }
 
     const camRadius = 21.5;
@@ -1798,9 +2082,13 @@ export class Game {
     this.camera.position.set(cx + shakeX, this.cameraY + 4.8 + shakeY, cz);
     this.camera.lookAt(shakeX * 0.5, this.cameraY + 0.8 + shakeY * 0.5, 0);
 
-    // Keep directional light near camera height
-    this.dirLight.position.set(cx * 0.8 + 6, this.cameraY + 14, cz * 0.8 + 6);
-    this.dirLight.target.position.set(0, this.cameraY, 0);
+    // Keep directional light near camera height (agganciata a passi di texel per evitare tremolio ombre)
+    const mapSize = this.dirLight.shadow.mapSize.width || 512;
+    const texel = 28 / mapSize;
+    const snapY = Math.round(this.cameraY / texel) * texel;
+    const sunYOffset = this.currentBiomeId === 'volcano' ? -6 : this.currentBiomeId === 'industrial' ? 18 : 14;
+    this.dirLight.position.set(cx * 0.8 + 6, snapY + sunYOffset, cz * 0.8 + 6);
+    this.dirLight.target.position.set(0, snapY, 0);
     this.dirLight.target.updateMatrixWorld();
   }
 
@@ -1877,15 +2165,22 @@ export class Game {
         }
       }
 
-      // Passo di fisica fisso 120 Hz con accumulatore
+      // Passo di fisica fisso 120 Hz con accumulatore e interpolazione render
       this.physicsAccumulator += dt;
       let steps = 0;
       while (this.physicsAccumulator >= FIXED_DT && steps < 6) {
+        this.player.prevS = this.player.s;
+        this.player.prevY = this.player.y;
         this.updatePhysics(FIXED_DT);
         this.physicsAccumulator -= FIXED_DT;
         steps++;
       }
       if (steps >= 6) this.physicsAccumulator = 0;
+      const alpha = this.physicsAccumulator / FIXED_DT;
+      const pPrevS = this.player.prevS ?? this.player.s;
+      const pPrevY = this.player.prevY ?? this.player.y;
+      this.renderPlayerS = wrapS(pPrevS + shortestSDiff(pPrevS, this.player.s) * alpha);
+      this.renderPlayerY = THREE.MathUtils.lerp(pPrevY, this.player.y, alpha);
 
       this.runElapsed += dt;
       const worldDt = this.powerups.slowmo > 0 ? dt * 0.6 : dt;
@@ -1909,10 +2204,8 @@ export class Game {
               this.currentBiomeId,
               this.platformManager.platforms,
               this.isBeginnerRun,
-              (hS, domeTop) => {
-                this.particleManager.spawnFragileFragments(hS, domeTop);
-                sound.refugeBlock();
-              }
+              this._onRefugeBlock,
+              this._onHazardImpact
             );
       this.syncPlayerMesh(dt);
       this.updateCamera(dt);
@@ -2163,18 +2456,20 @@ export class Game {
       const hasTension =
         this.hazardManager.windActive > 0 ||
         this.hazardManager.windWarn > 0 ||
-        this.currentBiomeId === 'volcano';
+        (this.currentBiomeId === 'volcano' && this.player.y - this.lavaY < 5.5);
 
       this.applyBiomeVisuals(hMeters, dt);
-      sound.setMusicState({
-        mode: 'playing',
-        biomeId: this.currentBiomeId,
-        heightMeters: hMeters,
-        layer: musicLayer,
-        tension: hasTension,
-        alRiparo: this.player.alRiparo,
-        slowmo: this.powerups.slowmo > 0,
-      });
+      if (this.state === 'playing') {
+        const ms = this._musicState;
+        ms.mode = 'playing';
+        ms.biomeId = this.currentBiomeId;
+        ms.heightMeters = hMeters;
+        ms.layer = musicLayer;
+        ms.tension = hasTension;
+        ms.alRiparo = this.player.alRiparo;
+        ms.slowmo = this.powerups.slowmo > 0;
+        sound.setMusicState(ms);
+      }
       this.updateHUD();
 
       if (this.bannerTimer > 0) {

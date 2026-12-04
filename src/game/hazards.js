@@ -1,5 +1,13 @@
 import * as THREE from 'three';
-import { getPerimeterTransform, getPerimeterTransformInto, shortestSDiff, wrapS } from './towerMath.js';
+import {
+  getPerimeterTransform,
+  getPerimeterTransformInto,
+  shortestSDiff,
+  wrapS,
+  altezzaRifugio,
+  REFUGE_SIDE_MARGIN,
+} from './towerMath.js';
+import { getBiomeForHeight } from './biomes.js';
 import { sound } from './audio.js';
 import { mulberry32 } from './chests.js';
 import { isReducedFlashes, isReducedMotion } from './save.js';
@@ -212,6 +220,13 @@ export class HazardManager {
     group.visible = false;
     this.scene.add(group);
 
+    const colorMap = {
+      balconies: 0xc2410c,
+      awnings: 0xa16207,
+      industrial: 0xfacc15,
+      neon: 0xf43f5e,
+    };
+
     this.hazards.push({
       kind: 'falling',
       group,
@@ -221,6 +236,7 @@ export class HazardManager {
       vy: playerY < 40 ? -7.0 : -9.5,
       warnTime: 0.95,
       radius: 0.36,
+      colorHex: colorMap[biomeId] ?? 0xe879f9,
     });
   }
 
@@ -272,7 +288,17 @@ export class HazardManager {
     return this.windDir * (2.1 + lateDiff * 0.9) * 0.7;
   }
 
-  update(dt, time, player, cameraY, biomeId, platforms = [], isBeginner = false, onShieldShatter = null) {
+  update(
+    dt,
+    time,
+    player,
+    cameraY,
+    biomeId,
+    platforms = [],
+    isBeginner = false,
+    onShieldShatter = null,
+    onHazardImpact = null
+  ) {
     if (biomeId === 'garden') {
       this.windActive = 0;
       this.windWarn = 0;
@@ -369,13 +395,14 @@ export class HazardManager {
 
           if (player.alRiparo && player.lastLandedPlat) {
             const rp = player.lastLandedPlat;
-            const domeTop = rp.y + rp.topOffset + 3.4;
+            const refugeH = rp.refugeHeight || altezzaRifugio(getBiomeForHeight(rp.y).gravityScale);
+            const domeTop = rp.y + rp.topOffset + refugeH;
             if (
               h.y <= domeTop + h.radius &&
               h.y >= rp.y + rp.topOffset - 0.3 &&
-              Math.abs(shortestSDiff(h.s, rp.s)) <= rp.halfWidth + 0.4
+              Math.abs(shortestSDiff(h.s, rp.s)) <= rp.halfWidth + REFUGE_SIDE_MARGIN
             ) {
-              onShieldShatter?.(h.s, domeTop);
+              onShieldShatter?.(h.s, domeTop, h);
               this.disposeHazard(h);
               this.hazards.splice(i, 1);
               continue;
@@ -387,9 +414,11 @@ export class HazardManager {
           if (ds < h.radius + 0.28 && dy < h.radius + 0.38) {
             if (!player.alRiparo) {
               hitKind = 'falling';
+              onHazardImpact?.(h.s, h.y, h);
+            } else {
+              onShieldShatter?.(h.s, h.y, h);
             }
             sound.fallingImpact(biomeId);
-            onShieldShatter?.(h.s, h.y);
             this.disposeHazard(h);
             this.hazards.splice(i, 1);
             continue;

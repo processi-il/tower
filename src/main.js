@@ -145,7 +145,11 @@ syncMuteUI();
 
 ensureDailyState();
 const game = new Game(canvas, ui);
-game.setGraphicsQuality(saveManager.data.settings.graphicsQuality);
+game.setGraphicsQuality(saveManager.data.settings.graphicsQuality, false);
+game.onManualQualityChange = () => {
+  pendingQualityApply = null;
+  pendingQualityNotice = null;
+};
 document.body.classList.toggle('reduced-motion', Boolean(saveManager.data.settings.reducedMotion));
 document.body.classList.toggle('large-text', Boolean(saveManager.data.settings.largeText));
 document.body.classList.toggle('large-hud', saveManager.data.settings.hudSize === 'large');
@@ -543,7 +547,7 @@ game.onRunFinished = (summary) => {
   }
 
   if (pendingQualityApply) {
-    game.setGraphicsQuality(pendingQualityApply);
+    game.setGraphicsQuality(pendingQualityApply, false);
     pendingQualityApply = null;
   }
 
@@ -676,8 +680,6 @@ game.onFrameTick = (now, dt) => {
           const nextQ = q === 'high' ? 'medium' : 'low';
           downgradedThisRun = true;
           lowFpsTimer = 0;
-          saveManager.data.settings.graphicsQuality = nextQ;
-          saveManager.save();
           pendingQualityApply = nextQ;
           pendingQualityNotice = `Qualità portata a ${nextQ === 'medium' ? 'Media' : 'Bassa'} per fluidità`;
         }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { configurePixelTexture } from './pixelTextures.js';
 
 const ENV_COLORS = {
   balconies: 0xfda4af,
@@ -157,8 +158,7 @@ export class AmbientManager {
         i++;
       }
       const tex = new THREE.CanvasTexture(c);
-      tex.magFilter = THREE.NearestFilter;
-      tex.minFilter = THREE.NearestFilter;
+      configurePixelTexture(tex, true);
       tex.wrapS = THREE.RepeatWrapping;
       tex.repeat.set(4, 1);
       return tex;
@@ -166,22 +166,31 @@ export class AmbientManager {
     this.cityNear = new THREE.Mesh(
       new THREE.CylinderGeometry(36, 36, 16, 24, 1, true),
       new THREE.MeshBasicMaterial({
-        map: makeSkylineTex('rgba(15, 23, 42, 0.72)', 'rgba(250, 204, 21, 0.35)'),
+        map: makeSkylineTex('rgba(15, 23, 42, 0.72)', 'rgba(250, 204, 21, 0.4)'),
+        transparent: true,
+        side: THREE.BackSide,
+        depthWrite: false,
+      })
+    );
+    this.cityMid = new THREE.Mesh(
+      new THREE.CylinderGeometry(41, 41, 19, 24, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: makeSkylineTex('rgba(22, 33, 52, 0.52)', 'rgba(56, 189, 248, 0.28)'),
         transparent: true,
         side: THREE.BackSide,
         depthWrite: false,
       })
     );
     this.cityFar = new THREE.Mesh(
-      new THREE.CylinderGeometry(45, 45, 22, 24, 1, true),
+      new THREE.CylinderGeometry(47, 47, 24, 24, 1, true),
       new THREE.MeshBasicMaterial({
-        map: makeSkylineTex('rgba(30, 41, 59, 0.5)', 'rgba(56, 189, 248, 0.25)'),
+        map: makeSkylineTex('rgba(30, 41, 59, 0.34)', 'rgba(148, 163, 184, 0.16)'),
         transparent: true,
         side: THREE.BackSide,
         depthWrite: false,
       })
     );
-    this.scene.add(this.cityNear, this.cityFar);
+    this.scene.add(this.cityNear, this.cityMid, this.cityFar);
 
     // E3: Mare di nuvole sotto la torre ad alta quota
     this.cloudSeaMat = new THREE.MeshBasicMaterial({
@@ -324,9 +333,11 @@ export class AmbientManager {
 
     const showCity = this.quality !== 'low' && cameraY < 160;
     this.cityNear.visible = showCity;
+    if (this.cityMid) this.cityMid.visible = showCity;
     this.cityFar.visible = showCity;
     if (showCity) {
       this.cityNear.position.y = Math.max(-4, cameraY * 0.65 - 6);
+      if (this.cityMid) this.cityMid.position.y = Math.max(-5, cameraY * 0.55 - 7);
       this.cityFar.position.y = Math.max(-6, cameraY * 0.45 - 8);
     }
 

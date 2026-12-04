@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getPerimeterTransform, getPerimeterTransformInto, shortestSDiff } from './towerMath.js';
+import { getPerimeterTransformInto, shortestSDiff } from './towerMath.js';
 import { createRadialGlowTexture } from './pixelTextures.js';
 
 const POOL_SIZE = 120;
@@ -185,7 +185,7 @@ export class ParticleManager {
   }
 
   spawnCornerSparks(s, y) {
-    const tr = getPerimeterTransform(s, 0.78);
+    const tr = getPerimeterTransformInto(s, 0.78, this._tmpTr);
     const count = this._countScale(10);
     for (let i = 0; i < count; i++) {
       const col = i % 2 === 0 ? 0x38bdf8 : 0xfef08a;
@@ -204,11 +204,11 @@ export class ParticleManager {
     }
   }
 
-  spawnFragileFragments(s, y) {
-    const tr = getPerimeterTransform(s, 0.85);
+  spawnFragileFragments(s, y, colorHex = null) {
+    const tr = getPerimeterTransformInto(s, 0.85, this._tmpTr);
     const count = this._countScale(12);
     for (let i = 0; i < count; i++) {
-      const col = i % 2 === 0 ? 0xf59e0b : 0xfef3c7;
+      const col = colorHex != null ? colorHex : i % 2 === 0 ? 0xf59e0b : 0xfef3c7;
       this.spawnCube(
         tr.x + (Math.random() - 0.5) * 1.1,
         y + (Math.random() - 0.5) * 0.15,
@@ -224,8 +224,49 @@ export class ParticleManager {
     }
   }
 
+  spawnRefugeImpact(s, y, colorHex = 0xf59e0b, withFlash = true) {
+    const tr = getPerimeterTransformInto(s, 0.85, this._tmpTr);
+    if (withFlash) {
+      this.spawnBounceRing(s, y, 0xfef08a);
+      const flashCount = this._countScale(4);
+      for (let i = 0; i < flashCount; i++) {
+        this.spawnCube(
+          tr.x + (Math.random() - 0.5) * 0.4,
+          y + 0.05,
+          tr.z + (Math.random() - 0.5) * 0.4,
+          (Math.random() - 0.5) * 3.5,
+          1.2 + Math.random() * 1.8,
+          (Math.random() - 0.5) * 3.5,
+          0xffffff,
+          0.22,
+          1.1,
+          -10
+        );
+      }
+    }
+    const count = this._countScale(10);
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const tx = -tr.nz * side;
+      const tz = tr.nx * side;
+      const spd = 2.4 + Math.random() * 2.2;
+      this.spawnCube(
+        tr.x + (Math.random() - 0.5) * 0.5,
+        y + 0.08,
+        tr.z + (Math.random() - 0.5) * 0.5,
+        tx * spd + tr.nx * (0.6 + Math.random()),
+        1.0 + Math.random() * 2.0,
+        tz * spd + tr.nz * (0.6 + Math.random()),
+        colorHex,
+        0.55,
+        1.15,
+        -18
+      );
+    }
+  }
+
   spawnBounceRing(s, y, colorHex = 0x38bdf8) {
-    const tr = getPerimeterTransform(s, 0.78);
+    const tr = getPerimeterTransformInto(s, 0.78, this._tmpTr);
     const r = this.rings[this.nextRingIdx];
     this.nextRingIdx = (this.nextRingIdx + 1) % RING_POOL_SIZE;
     r.active = true;
@@ -241,7 +282,7 @@ export class ParticleManager {
   }
 
   spawnSpeedStreak(s, y, colorHex = 0xe0f2fe) {
-    const tr = getPerimeterTransform(s, 0.78);
+    const tr = getPerimeterTransformInto(s, 0.78, this._tmpTr);
     const st = this.streaks[this.nextStreakIdx];
     this.nextStreakIdx = (this.nextStreakIdx + 1) % STREAK_POOL_SIZE;
     st.active = true;

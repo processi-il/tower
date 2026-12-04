@@ -69,7 +69,7 @@ const SFX_SPECS = [
   ['blink_off', 0.16, (ctx, d) => {
     synthTone(ctx, d, 0, { freq: 720, endFreq: 160, type: 'sawtooth', attack: 0.003, decay: 0.08, sustain: 0.05, release: 0.05, peak: 0.16, filterFreq: 1600 });
   }],
-  ['coin', 0.22, (ctx, d) => {
+  ['coin', 0.26, (ctx, d) => {
     synthFM(ctx, d, 0, { carrierFreq: 987.77, modRatio: 2.0, modIndex: 110, attack: 0.003, decay: 0.07, sustain: 0.15, release: 0.1, peak: 0.22 });
     synthFM(ctx, d, 0.045, { carrierFreq: 1318.5, modRatio: 2.0, modIndex: 80, attack: 0.003, decay: 0.08, sustain: 0.12, release: 0.1, peak: 0.2 });
   }],
@@ -250,7 +250,7 @@ const SFX_SPECS = [
       synthFM(ctx, d, i * 0.07, { carrierFreq: f, modRatio: 2.0, modIndex: 90, attack: 0.004, decay: 0.12, sustain: 0.18, release: 0.14, peak: 0.2 });
     });
   }],
-  ['daily_reward', 0.52, (ctx, d) => {
+  ['daily_reward', 0.62, (ctx, d) => {
     [392.0, 493.88, 587.33, 783.99, 987.77].forEach((f, i) => {
       synthTone(ctx, d, i * 0.07, { freq: f, type: 'triangle', attack: 0.005, decay: 0.11, sustain: 0.18, release: 0.14, peak: 0.2 });
     });
@@ -295,14 +295,38 @@ export class EffettiAudio {
     this._coinStreak = 0;
     this._lastCoinTime = 0;
     this._prerenderStarted = false;
+    this._readyPromise = null;
   }
 
   prerenderAll() {
-    if (this._prerenderStarted) return;
+    if (this._readyPromise) return this._readyPromise;
     this._prerenderStarted = true;
-    for (const [key, dur, fn] of SFX_SPECS) {
-      this.motore.prerenderBuffer(key, dur, fn);
-    }
+    const priorityKeys = new Set(['jump', 'land_stone', 'coin', 'hit', 'ui_click', 'gameover']);
+    const firstBatch = SFX_SPECS.filter(([k]) => priorityKeys.has(k));
+    const rest = SFX_SPECS.filter(([k]) => !priorityKeys.has(k));
+    const ordered = [...firstBatch, ...rest];
+
+    this._readyPromise = (async () => {
+      const batchSize = 8;
+      for (let i = 0; i < ordered.length; i += batchSize) {
+        const chunk = ordered.slice(i, i + batchSize);
+        await Promise.all(chunk.map(([key, dur, fn]) => this.motore.prerenderBuffer(key, dur, fn)));
+        if (i + batchSize < ordered.length) {
+          await new Promise((res) => {
+            if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+              window.requestIdleCallback(res, { timeout: 60 });
+            } else {
+              setTimeout(res, 16);
+            }
+          });
+        }
+      }
+    })();
+    return this._readyPromise;
+  }
+
+  ready() {
+    return this.prerenderAll();
   }
 
   _play(key, opts = {}) {
@@ -474,7 +498,7 @@ export class EffettiAudio {
 
   hit() {
     this.motore.duckMusic(0.32, 0.55);
-    this._play('hit', { gain: 0.95, dedupMs: 120 });
+    this._play('hit', { gain: 0.95, dedupMs: 120, priority: 3 });
   }
 
   heartbeatTick() {
@@ -522,23 +546,23 @@ export class EffettiAudio {
 
   newRecord() {
     this.motore.duckMusic(0.35, 0.55);
-    this._play('new_record', { gain: 0.95, reverb: 0.35, dedupMs: 200 });
+    this._play('new_record', { gain: 0.95, reverb: 0.35, dedupMs: 200, priority: 3 });
   }
 
   countdownBeep(isGo = false) {
-    this._play(isGo ? 'countdown_go' : 'countdown_beep', { gain: 0.85, dedupMs: 100 });
+    this._play(isGo ? 'countdown_go' : 'countdown_beep', { gain: 0.85, dedupMs: 100, priority: 2 });
   }
 
   pauseSound() {
-    this._play('pause_in', { gain: 0.75, bus: 'ui', dedupMs: 80 });
+    this._play('pause_in', { gain: 0.75, bus: 'ui', dedupMs: 80, priority: 2 });
   }
 
   resumeSound() {
-    this._play('pause_out', { gain: 0.75, bus: 'ui', dedupMs: 80 });
+    this._play('pause_out', { gain: 0.75, bus: 'ui', dedupMs: 80, priority: 2 });
   }
 
   gameOver() {
-    this._play('gameover', { gain: 0.9, reverb: 0.25, dedupMs: 200 });
+    this._play('gameover', { gain: 0.9, reverb: 0.25, dedupMs: 200, priority: 3 });
   }
 
   uiClick() {

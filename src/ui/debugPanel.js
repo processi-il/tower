@@ -25,6 +25,8 @@ export function initDebugPanel(game) {
       <button data-pw="heart">❤️</button>
       <button id="dbg-coins">+100🪙</button>
       <button id="dbg-rain">🌧️ Pioggia di oggetti</button>
+      <button id="dbg-next-refuge">🏛️ Prossimo Rifugio</button>
+      <button id="dbg-refuge-zone">🔲 Zona protetta: OFF</button>
     </div>
     <div class="dbg-actions">
       <button data-chest="legno">+Legno</button>
@@ -67,6 +69,24 @@ export function initDebugPanel(game) {
         1.0
       );
     }
+  });
+
+  const nextRefugeBtn = panel.querySelector('#dbg-next-refuge');
+  nextRefugeBtn?.addEventListener('click', () => {
+    nextRefugeBtn.blur();
+    const target = game.debugTeleportNextRefuge?.();
+    if (target) {
+      game.onShowToast?.(`Rifugio a ${Math.floor(target.y)} m`);
+    }
+  });
+
+  let showRefugeZone = false;
+  const refugeZoneBtn = panel.querySelector('#dbg-refuge-zone');
+  refugeZoneBtn?.addEventListener('click', () => {
+    refugeZoneBtn.blur();
+    showRefugeZone = !showRefugeZone;
+    game.setDebugShowRefugeZone?.(showRefugeZone);
+    refugeZoneBtn.textContent = showRefugeZone ? '🔲 Zona protetta: ON' : '🔲 Zona protetta: OFF';
   });
 
   panel.querySelectorAll('button[data-chest]').forEach((btn) => {

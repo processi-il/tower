@@ -46,6 +46,9 @@ class SoundFacade {
 
   setVolumes(sfxVol, musicVol) {
     this.motore.setVolumes(sfxVol, musicVol);
+    if (this.motore.ctx && !this.motore.muted) {
+      this.musica.setState({});
+    }
   }
 
   setUiEnabled(enabled) {
@@ -56,7 +59,7 @@ class SoundFacade {
     this.motore.setMuted(m);
     if (m) {
       this.musica.stop();
-    } else {
+    } else if (this.motore.ctx) {
       this.musica.setState({});
     }
   }

@@ -4,6 +4,23 @@ export const TOWER_HALF = 3.0;
 export const FACE_WIDTH = TOWER_HALF * 2.0; // 6.0
 export const PERIMETER = FACE_WIDTH * 4.0; // 24.0
 
+export const GRAVITY = -32.0;
+export const JUMP_VEL = 13.8;
+export const REFUGE_SIDE_MARGIN = 0.5;
+
+let _refugePlayerHeight = 1.45;
+export function setRefugePlayerHeight(h) {
+  if (Number.isFinite(h) && h > 0.5) {
+    _refugePlayerHeight = h;
+  }
+}
+
+export function altezzaRifugio(gravityScale = 1.0) {
+  const g = Math.max(0.1, gravityScale || 1.0);
+  const apicePiedi = (JUMP_VEL * JUMP_VEL) / (2 * Math.abs(GRAVITY) * g);
+  return apicePiedi + _refugePlayerHeight + 0.4;
+}
+
 export function wrapS(s) {
   return ((s % PERIMETER) + PERIMETER) % PERIMETER;
 }

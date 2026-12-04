@@ -374,9 +374,11 @@ export class ModalManager {
       grid.querySelectorAll('.mini-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (equipOrBuyTrail(btn.dataset.id)) {
-            sound.coin();
+            sound.shopBuy();
             this.game.vibrate?.(18);
             this.renderWardrobe('trails');
+          } else {
+            sound.shopFail();
           }
         });
       });
@@ -397,9 +399,11 @@ export class ModalManager {
       grid.querySelectorAll('.mini-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (equipOrBuyLanding(btn.dataset.id)) {
-            sound.coin();
+            sound.shopBuy();
             this.game.vibrate?.(18);
             this.renderWardrobe('landings');
+          } else {
+            sound.shopFail();
           }
         });
       });
@@ -423,9 +427,11 @@ export class ModalManager {
       grid.querySelectorAll('.mini-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (buyUpgrade(btn.dataset.id)) {
-            sound.powerup();
+            sound.shopBuy();
             this.game.vibrate?.(18);
             this.renderWardrobe('upgrades');
+          } else {
+            sound.shopFail();
           }
         });
       });
@@ -447,7 +453,7 @@ export class ModalManager {
       <div class="chest-banner">
         <div>
           <strong>${icon('gift')} Baule Giornaliero (${mData.chestProgress}/3)</strong>
-          <small>Serie ${mData.streak || 0}/7 gg • Nuove tra ${getTimeUntilMidnightText()}</small>
+          <small>Serie ${mData.streak > 0 ? ((mData.streak - 1) % 7) + 1 : 0}/7 gg (${mData.streak || 0} tot.) • Nuove tra ${getTimeUntilMidnightText()}</small>
         </div>
         <button id="claim-chest-btn" class="mini-btn ${chestReady ? 'primary' : ''}" ${chestReady ? '' : 'disabled'}>
           ${chestClaimed ? 'Aperto' : chestReady ? 'Ritira Baule' : `${mData.chestProgress}/3`}
@@ -485,7 +491,7 @@ export class ModalManager {
     this.bodyEl.querySelector('#claim-chest-btn')?.addEventListener('click', () => {
       const res = claimDailyChest();
       if (res) {
-        sound.newRecord();
+        sound.dailyReward();
         this.game.vibrate?.(20);
         this.renderMissions();
         if (res.chestRes?.status === 'converted') {
@@ -499,7 +505,7 @@ export class ModalManager {
     this.bodyEl.querySelectorAll('.claim-mission-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (claimMission(btn.dataset.id) > 0) {
-          sound.coin();
+          sound.missionComplete();
           this.game.vibrate?.(15);
           this.renderMissions();
         }
@@ -756,9 +762,11 @@ export class ModalManager {
     });
     this.bodyEl.querySelector('#btn-test-sfx')?.addEventListener('click', () => {
       sound.ensureContext();
-      sound.jump(false);
-      setTimeout(() => sound.coin(), 220);
-      setTimeout(() => sound.hit(), 460);
+      sound.effetti.ready().then(() => {
+        sound.jump(false);
+        setTimeout(() => sound.coin(), 220);
+        setTimeout(() => sound.hit(), 460);
+      });
     });
     this.bodyEl.querySelectorAll('#seg-vib .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -886,7 +894,7 @@ export class ModalManager {
 
     this.bodyEl.querySelector('#chest-start-unlock-btn')?.addEventListener('click', () => {
       startUnlockChest(slotIndex);
-      sound.coin();
+      sound.uiClick();
       this.renderChestDetail(slotIndex);
       this.onSyncMenu?.();
     });

@@ -47,6 +47,8 @@ const { PlatformManager } = await import('../src/game/platforms.js');
 const { getBiomeForHeight } = await import('../src/game/biomes.js');
 const { FACE_WIDTH, shortestSDiff, wrapS } = await import('../src/game/towerMath.js');
 
+const { saveManager } = await import('../src/game/save.js');
+
 const NUM_TORRI = 200;
 const ALTEZZA_MAX = 600;
 
@@ -61,13 +63,8 @@ let fermeSovrapposte = 0;
 let impilateVicine = 0;
 let nonOrdinate = 0;
 
-for (let seed = 1; seed <= NUM_TORRI; seed++) {
-  pm.reset(0, seed * 2654435761, false);
-  pm.ensureGeneratedUpTo(ALTEZZA_MAX, getBiomeForHeight);
-
-  const plats = pm.platforms;
+function checkPlats(plats) {
   totalPlats += plats.length;
-
   for (let i = 0; i < plats.length; i++) {
     const p = plats[i];
     if (i > 0 && p.y < plats[i - 1].y) {
@@ -109,7 +106,77 @@ for (let seed = 1; seed <= NUM_TORRI; seed++) {
   }
 }
 
-console.log(`Torri generate: ${NUM_TORRI} (fino a ${ALTEZZA_MAX} m), piattaforme totali: ${totalPlats}`);
+function simulateRockets(seed) {
+  for (let r = 0; r < 50; r++) {
+    const apice = 15 + ((r * 11.3 + seed * 0.7) % (ALTEZZA_MAX - 30));
+    const pS = wrapS((r * 4.7 + seed * 1.3) % 24);
+    let best = null;
+    let bestDist = Infinity;
+    for (const pl of pm.platforms) {
+      if (!pl.isMainPath || pl.broken) continue;
+      const top = pl.y + pl.topOffset;
+      if (top >= apice - 3.5 && top <= apice - 0.8) {
+        const d = Math.abs(shortestSDiff(pS, pl.s));
+        if (d < bestDist) {
+          bestDist = d;
+          best = pl;
+        }
+      }
+    }
+    if (!best) {
+      const padW = 3.5;
+      const padHalf = padW * 0.5;
+      const padS = pm.clampInsideFace(pS, padHalf);
+      let padY = apice - 1.8;
+      let ok = false;
+      for (let t = 0; t < 4; t++) {
+        if (pm.spazioLibero(padS, padY, padHalf)) {
+          ok = true;
+          break;
+        }
+        padY -= 0.4;
+      }
+      if (ok) {
+        best = pm.spawnPlatform({ s: padS, y: padY, width: padW, type: 'balcony', isMainPath: true });
+        const nextMain = pm.platforms.find((pl) => pl !== best && pl.isMainPath && !pl.broken && pl.y > best.y + 0.2);
+        if (nextMain) {
+          const ds = shortestSDiff(best.s, nextMain.s);
+          const dy = nextMain.y - best.y;
+          if (Math.abs(ds) > 5.6 || dy > 2.9) {
+            const bridgeS = pm.clampInsideFace(wrapS(best.s + ds * 0.5), 1.2);
+            const bridgeY = best.y + dy * 0.5;
+            if (pm.spazioLibero(bridgeS, bridgeY, 1.2)) {
+              pm.spawnPlatform({ s: bridgeS, y: bridgeY, width: 2.4, type: 'balcony', isMainPath: true });
+            }
+          }
+        }
+      }
+    }
+    if (best) pm.convertToLandingPad(best);
+  }
+}
+
+for (let seed = 1; seed <= NUM_TORRI; seed++) {
+  saveManager.data.settings.jumpAssist = false;
+  pm.reset(0, seed * 2654435761, false);
+  pm.ensureGeneratedUpTo(ALTEZZA_MAX, getBiomeForHeight);
+  simulateRockets(seed);
+  checkPlats(pm.platforms);
+
+  if (seed <= 50) {
+    saveManager.data.settings.jumpAssist = true;
+    pm.reset(0, (seed + 1000) * 2654435761, false);
+    pm.ensureGeneratedUpTo(ALTEZZA_MAX, getBiomeForHeight);
+    checkPlats(pm.platforms);
+
+    saveManager.data.settings.jumpAssist = false;
+    pm.reset(0, (seed + 2000) * 2654435761, true);
+    pm.ensureGeneratedUpTo(ALTEZZA_MAX, getBiomeForHeight);
+    checkPlats(pm.platforms);
+  }
+}
+
+console.log(`Torri verificate: ${NUM_TORRI} normali (+50 jumpAssist, +50 principiante, +${NUM_TORRI * 50} razzi), piattaforme totali: ${totalPlats}`);
 console.log(`- Mobile che attraversa un'altra (|Δy| < 0.5): ${mobileAttraversa}`);
 console.log(`- Ferma fuori spigolo: ${fuoriSpigolo} (di cui riposo/rifugio: ${fuoriSpigoloRest})`);
 console.log(`- Due ferme sovrapposte (|Δy| < 0.5): ${fermeSovrapposte}`);

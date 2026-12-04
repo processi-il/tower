@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getPerimeterTransform, getPerimeterTransformInto, shortestSDiff, wrapS } from './towerMath.js';
 import { getUpgradeLevel } from './economy.js';
 import { createVoxelChest } from './chestModel.js';
-import { createRadialGlowTexture } from './pixelTextures.js';
+import { createRadialGlowTexture, configurePixelTexture } from './pixelTextures.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -109,9 +109,7 @@ export class CollectibleManager {
       ctx.fillStyle = c1;
       ctx.fillRect(0, 21, 64, 11);
       const tex = new THREE.CanvasTexture(c);
-      tex.magFilter = THREE.NearestFilter;
-      tex.minFilter = THREE.NearestFilter;
-      return tex;
+      return configurePixelTexture(tex, true);
     };
 
     this.flagMatOff = new THREE.MeshLambertMaterial({
@@ -252,8 +250,7 @@ export class CollectibleManager {
     ctx.textBaseline = 'middle';
     ctx.fillText(label, 32, 17);
     const tex = new THREE.CanvasTexture(c);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
+    configurePixelTexture(tex, true);
     const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
     this.labelMatCache.set(label, mat);
     return mat;

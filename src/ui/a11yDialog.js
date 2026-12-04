@@ -92,6 +92,11 @@ export function resetDialogStack() {
       child.inert = false;
     }
   }
+  const canvas = document.getElementById('game-canvas');
+  if (canvas) {
+    if (!canvas.hasAttribute('tabindex')) canvas.setAttribute('tabindex', '-1');
+    canvas.focus({ preventScroll: true });
+  }
 }
 
 export function getDialogStackIds() {

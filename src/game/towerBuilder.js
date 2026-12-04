@@ -2,7 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TOWER_HALF } from './towerMath.js';
 import { getBiomeForHeight } from './biomes.js';
-import { createBrickTexture, createGridTexture, createWindowTexture } from './pixelTextures.js';
+import {
+  createBrickTexture,
+  createGridTexture,
+  createWindowTexture,
+  configurePixelTexture,
+  createNormalMapFromTexture,
+} from './pixelTextures.js';
 
 const CHUNK_HEIGHT = 8.0;
 
@@ -99,8 +105,7 @@ export class TowerBuilder {
     ctx.textBaseline = 'middle';
     ctx.fillText(`${meters} m`, 64, 25);
     const tex = new THREE.CanvasTexture(c);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
+    configurePixelTexture(tex, true);
     const mat = new THREE.MeshBasicMaterial({ map: tex });
     this.plaqueMatCache[meters] = mat;
     return mat;
@@ -115,8 +120,14 @@ export class TowerBuilder {
     if (!this.matCache[key]) {
       const { wallTex, winTex } = this.getBiomeTextures(biome);
       const isHigh = this.quality === 'high';
+      const wallNormal = isHigh ? createNormalMapFromTexture(wallTex, 1.5) : null;
       const coreMat = isHigh
-        ? new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 })
+        ? new THREE.MeshStandardMaterial({
+            map: wallTex,
+            normalMap: wallNormal,
+            normalScale: new THREE.Vector2(0.45, 0.45),
+            roughness: 0.88,
+          })
         : new THREE.MeshLambertMaterial({ map: wallTex });
       const trimMat = isHigh
         ? new THREE.MeshStandardMaterial({ color: biome.trimColor, roughness: 0.7 })
@@ -172,10 +183,12 @@ export class TowerBuilder {
     this.nextChunkIndex = Math.floor(startY / CHUNK_HEIGHT) - 1;
   }
 
-  ensureGeneratedUpTo(targetY, cullBelowY) {
-    while (this.nextChunkIndex * CHUNK_HEIGHT < targetY) {
+  ensureGeneratedUpTo(targetY, cullBelowY, maxChunks = Infinity) {
+    let built = 0;
+    while (this.nextChunkIndex * CHUNK_HEIGHT < targetY && built < maxChunks) {
       this.spawnChunk(this.nextChunkIndex);
       this.nextChunkIndex++;
+      built++;
     }
 
     for (let i = this.chunks.length - 1; i >= 0; i--) {

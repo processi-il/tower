@@ -247,7 +247,7 @@ export function createVoxelPlayer() {
   };
 }
 
-export function animateVoxelPlayer(rig, { dt, speedRatio, grounded, vy, squash, spin }) {
+export function animateVoxelPlayer(rig, { dt, speedRatio, grounded, vy, squash, spin, moveDir = 0 }) {
   const sy = 1 + squash;
   const sxz = 1 / Math.sqrt(Math.max(0.55, sy));
   rig.bodyPivot.scale.set(sxz, sy, sxz);
@@ -262,7 +262,16 @@ export function animateVoxelPlayer(rig, { dt, speedRatio, grounded, vy, squash, 
   }
   if (rig.pack) {
     rig.pack.rotation.z = grounded && speedRatio > 0.1 ? Math.sin(rig.walkPhase * 2) * 0.07 : 0;
+    // Piccolo rimbalzo a molla dello zaino
+    const targetPackY = 0.45 - THREE.MathUtils.clamp(vy * 0.003, -0.035, 0.035);
+    rig.packY = rig.packY ?? 0.45;
+    rig.packVel = (rig.packVel ?? 0) + ((targetPackY - rig.packY) * 180 - (rig.packVel ?? 0) * 16) * dt;
+    rig.packY += rig.packVel * dt;
+    rig.pack.position.y = rig.packY;
   }
+
+  const blend = Math.min(1, dt * 12);
+  const moveLean = moveDir !== 0 ? -Math.sign(moveDir) * Math.min(1, speedRatio) * 0.14 : 0;
 
   if (!grounded) {
     const airFactor = THREE.MathUtils.clamp(vy / 12, -1, 1);
@@ -270,11 +279,11 @@ export function animateVoxelPlayer(rig, { dt, speedRatio, grounded, vy, squash, 
     rig.legR.rotation.z = THREE.MathUtils.lerp(rig.legR.rotation.z, -0.45, dt * 14);
     rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, 2.2, dt * 14);
     rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, -0.55, dt * 14);
-    rig.bodyPivot.position.y = 0;
+    rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, 0, blend);
     rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(
       rig.bodyPivot.rotation.z,
-      -0.08 * airFactor,
-      dt * 10
+      -0.08 * airFactor + moveLean,
+      blend
     );
     rig.headGroup.rotation.z = THREE.MathUtils.lerp(rig.headGroup.rotation.z, 0.12 * airFactor, dt * 10);
   } else if (speedRatio > 0.08) {
@@ -282,22 +291,26 @@ export function animateVoxelPlayer(rig, { dt, speedRatio, grounded, vy, squash, 
     const swing = Math.sin(rig.walkPhase) * 0.92 * Math.min(1, speedRatio + 0.35);
     const bob = Math.abs(Math.sin(rig.walkPhase)) * 0.075;
 
-    rig.legL.rotation.z = swing;
-    rig.legR.rotation.z = -swing;
-    rig.armL.rotation.z = -swing * 0.85;
-    rig.armR.rotation.z = swing * 0.85;
-    rig.bodyPivot.position.y = bob;
-    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, -0.09, dt * 12);
-    rig.headGroup.rotation.z = Math.sin(rig.walkPhase * 2) * 0.04;
+    rig.legL.rotation.z = THREE.MathUtils.lerp(rig.legL.rotation.z, swing, blend);
+    rig.legR.rotation.z = THREE.MathUtils.lerp(rig.legR.rotation.z, -swing, blend);
+    rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, -swing * 0.85, blend);
+    rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, swing * 0.85, blend);
+    rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, bob, blend);
+    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, -0.09 + moveLean, blend);
+    rig.headGroup.rotation.z = THREE.MathUtils.lerp(
+      rig.headGroup.rotation.z,
+      Math.sin(rig.walkPhase * 2) * 0.04,
+      blend
+    );
   } else {
     rig.walkPhase += dt * 3.0;
     rig.legL.rotation.z = THREE.MathUtils.lerp(rig.legL.rotation.z, 0, dt * 14);
     rig.legR.rotation.z = THREE.MathUtils.lerp(rig.legR.rotation.z, 0, dt * 14);
     rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, 0.06 * Math.sin(rig.walkPhase), dt * 10);
     rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, -0.06 * Math.sin(rig.walkPhase), dt * 10);
-    rig.bodyPivot.position.y = Math.sin(rig.walkPhase) * 0.02;
-    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, dt * 12);
-    rig.headGroup.rotation.z = THREE.MathUtils.lerp(rig.headGroup.rotation.z, 0, dt * 12);
+    rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, Math.sin(rig.walkPhase) * 0.02, blend);
+    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, blend);
+    rig.headGroup.rotation.z = THREE.MathUtils.lerp(rig.headGroup.rotation.z, 0, blend);
   }
 
   rig.bodyPivot.rotation.y = spin;

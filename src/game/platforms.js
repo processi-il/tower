@@ -1,17 +1,96 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FACE_WIDTH, PERIMETER, TOWER_HALF, getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
+import {
+  FACE_WIDTH,
+  PERIMETER,
+  TOWER_HALF,
+  REFUGE_SIDE_MARGIN,
+  altezzaRifugio,
+  getPerimeterTransform,
+  getPerimeterTransformInto,
+  shortestSDiff,
+  wrapS,
+} from './towerMath.js';
+import { getBiomeForHeight } from './biomes.js';
 import {
   createBrickTexture,
   createStripeTexture,
   createFragileAwningTexture,
   createBlinkStripeTexture,
+  createRefugeShieldTexture,
 } from './pixelTextures.js';
 import { saveManager, isReducedFlashes, isReducedMotion, isColorblindMode } from './save.js';
 import { sound } from './audio.js';
 
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
+
+const REFUGE_THEMES = {
+  balconies: {
+    slab: 0xc26a4a,
+    accent: 0xfbbf24,
+    canopy: 0x15803d,
+    canopyLit: 0x4ade80,
+    canopyOpacity: 0.48,
+    style: 'pergola',
+  },
+  awnings: {
+    slab: 0xd6d3d1,
+    accent: 0xfef08a,
+    canopy: 0xef4444,
+    canopyLit: 0xfca5a5,
+    canopyOpacity: 0.56,
+    style: 'awning',
+  },
+  industrial: {
+    slab: 0x78350f,
+    accent: 0xfacc15,
+    canopy: 0xf97316,
+    canopyLit: 0xfdba74,
+    canopyOpacity: 0.45,
+    style: 'scaffold',
+  },
+  neon: {
+    slab: 0x1e293b,
+    accent: 0x38bdf8,
+    canopy: 0x7dd3fc,
+    canopyLit: 0xe0f2fe,
+    canopyOpacity: 0.34,
+    style: 'glass',
+  },
+  stratosphere: {
+    slab: 0x334155,
+    accent: 0xe879f9,
+    canopy: 0xc084fc,
+    canopyLit: 0xf5d0fe,
+    canopyOpacity: 0.35,
+    style: 'dome',
+  },
+  storm: {
+    slab: 0x334155,
+    accent: 0x60a5fa,
+    canopy: 0x93c5fd,
+    canopyLit: 0xdbeafe,
+    canopyOpacity: 0.36,
+    style: 'dome',
+  },
+  volcano: {
+    slab: 0x291512,
+    accent: 0xf97316,
+    canopy: 0xea580c,
+    canopyLit: 0xfdba74,
+    canopyOpacity: 0.44,
+    style: 'arch',
+  },
+  garden: {
+    slab: 0x4d7c0f,
+    accent: 0xfde047,
+    canopy: 0xf472b6,
+    canopyLit: 0xfbcfe8,
+    canopyOpacity: 0.46,
+    style: 'pergola',
+  },
+};
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -54,6 +133,12 @@ export class PlatformManager {
     this.geoCache = {};
     this.matCache = {};
     this.quality = 'high';
+    this.approachTimer = 0;
+    this.approachPlat = null;
+    this.approachSprite = null;
+    this._tmpColorA = new THREE.Color();
+    this._tmpColorB = new THREE.Color();
+    this._tmpApproachTr = {};
   }
 
   setQuality(q) {
@@ -164,82 +249,172 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
-  getRefugeGeo(width, depth, colorblind = false) {
-    const key = `refuge_${width.toFixed(2)}_${depth.toFixed(2)}_${colorblind ? 1 : 0}`;
+  getRefugeGeo(width, depth, colorblind = false, biomeId = 'balconies', refugeHeight = altezzaRifugio(1.0)) {
+    const key = `refuge_${biomeId}_${width.toFixed(2)}_${depth.toFixed(2)}_${refugeHeight.toFixed(2)}_${colorblind ? 1 : 0}_${this.quality === 'high' ? 'h' : 'l'}`;
     if (!this.geoCache[key]) {
-      const tealParts = [];
-      const goldParts = [];
-      const darkParts = [];
+      const structParts = [];
+      const accentParts = [];
+      const topY = 0.2 + refugeHeight;
+      const roofW = width + REFUGE_SIDE_MARGIN * 2;
+      const roofD = depth + 0.4;
 
-      // Lastra principale verde acqua (spessore 0.4 m totale: 0.32 sopra + 0.08 sotto)
+      // Lastra principale (spessore 0.4 m totale: 0.32 sopra + 0.08 sotto)
       const slab = new THREE.BoxGeometry(width, 0.32, depth);
       slab.translate(0, 0.04, 0);
-      tealParts.push(slab);
+      structParts.push(slab);
 
-      const under = new THREE.BoxGeometry(width, 0.08, depth);
+      const under = new THREE.BoxGeometry(width - 0.08, 0.08, depth - 0.08);
       under.translate(0, -0.16, 0);
-      darkParts.push(under);
+      structParts.push(under);
 
-      // Bordo dorato su fronte e lati
-      const frontTrim = new THREE.BoxGeometry(width + 0.08, 0.1, 0.1);
+      // 4 montanti sottili ai lati per sorreggere la copertura senza coprire il personaggio
+      const postX = width * 0.5 + REFUGE_SIDE_MARGIN * 0.5;
+      const postZ = depth * 0.42;
+      for (const sx of [-postX, postX]) {
+        for (const sz of [-postZ, postZ]) {
+          const post = new THREE.BoxGeometry(0.07, refugeHeight, 0.07);
+          post.translate(sx, 0.2 + refugeHeight * 0.5, sz);
+          structParts.push(post);
+        }
+      }
+
+      // Telaio superiore della copertura
+      const roofFront = new THREE.BoxGeometry(roofW + 0.06, 0.09, 0.09);
+      roofFront.translate(0, topY, roofD * 0.5 + 0.05);
+      structParts.push(roofFront);
+      const roofBack = new THREE.BoxGeometry(roofW + 0.06, 0.09, 0.09);
+      roofBack.translate(0, topY, -roofD * 0.5 + 0.05);
+      structParts.push(roofBack);
+      for (const sx of [-roofW * 0.5, roofW * 0.5]) {
+        const sideBeam = new THREE.BoxGeometry(0.09, 0.09, roofD);
+        sideBeam.translate(sx, topY, 0.05);
+        structParts.push(sideBeam);
+      }
+
+      // Bordo luminoso in cima e sui lati della lastra
+      const frontTrim = new THREE.BoxGeometry(width + 0.08, 0.09, 0.09);
       frontTrim.translate(0, 0.16, depth * 0.5);
-      goldParts.push(frontTrim);
+      accentParts.push(frontTrim);
 
-      const leftTrim = new THREE.BoxGeometry(0.1, 0.1, depth + 0.06);
-      leftTrim.translate(-width * 0.5, 0.16, 0);
-      goldParts.push(leftTrim);
+      const roofAccent = new THREE.BoxGeometry(roofW + 0.08, 0.05, 0.06);
+      roofAccent.translate(0, topY + 0.05, roofD * 0.5 + 0.07);
+      accentParts.push(roofAccent);
 
-      const rightTrim = new THREE.BoxGeometry(0.1, 0.1, depth + 0.06);
-      rightTrim.translate(width * 0.5, 0.16, 0);
-      goldParts.push(rightTrim);
+      // Dettaglio tematizzato per qualità Alta
+      if (this.quality === 'high') {
+        if (biomeId === 'balconies' || biomeId === 'garden') {
+          const lantern = new THREE.BoxGeometry(0.18, 0.22, 0.18);
+          lantern.translate(-postX, 0.42, postZ);
+          accentParts.push(lantern);
+        } else if (biomeId === 'stratosphere' || biomeId === 'storm') {
+          const rod = new THREE.BoxGeometry(0.05, 0.45, 0.05);
+          rod.translate(postX, topY + 0.25, 0.05);
+          structParts.push(rod);
+          const tip = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+          tip.translate(postX, topY + 0.5, 0.05);
+          accentParts.push(tip);
+        } else if (biomeId === 'volcano') {
+          const brazier = new THREE.BoxGeometry(0.24, 0.18, 0.24);
+          brazier.translate(-postX, 0.3, postZ);
+          structParts.push(brazier);
+          const ember = new THREE.BoxGeometry(0.18, 0.1, 0.18);
+          ember.translate(-postX, 0.42, postZ);
+          accentParts.push(ember);
+        }
+      }
 
-      // Sagoma scudo sul fronte (più grande e con contorno se Colori distinguibili)
+      // Sagoma scudo sul fronte (più grande e con contorno scuro se Colori distinguibili)
       const sc = colorblind ? 1.35 : 1.0;
       const zFront = depth * 0.52;
       if (colorblind) {
         const bgTop = new THREE.BoxGeometry(0.42 * sc, 0.22 * sc, 0.04);
         bgTop.translate(0, 0.03, zFront - 0.01);
-        darkParts.push(bgTop);
+        structParts.push(bgTop);
         const bgTip = new THREE.BoxGeometry(0.24 * sc, 0.14 * sc, 0.04);
         bgTip.translate(0, -0.11 * sc, zFront - 0.01);
-        darkParts.push(bgTip);
+        structParts.push(bgTip);
       }
       const shTop = new THREE.BoxGeometry(0.34 * sc, 0.18 * sc, 0.06);
       shTop.translate(0, 0.03, zFront);
-      goldParts.push(shTop);
+      accentParts.push(shTop);
       const shTip = new THREE.BoxGeometry(0.18 * sc, 0.11 * sc, 0.06);
       shTip.translate(0, -0.09 * sc, zFront);
-      goldParts.push(shTip);
+      accentParts.push(shTip);
 
-      const tealGeo = mergeGeometries(tealParts, false);
-      const goldGeo = mergeGeometries(goldParts, false);
-      const darkGeo = mergeGeometries(darkParts, false);
-      tealParts.forEach((p) => p.dispose());
-      goldParts.forEach((p) => p.dispose());
-      darkParts.forEach((p) => p.dispose());
+      const structGeo = mergeGeometries(structParts, false);
+      const accentGeo = mergeGeometries(accentParts, false);
+      structParts.forEach((p) => p.dispose());
+      accentParts.forEach((p) => p.dispose());
 
-      const merged = mergeGeometries([tealGeo, goldGeo, darkGeo], true);
-      tealGeo.dispose();
-      goldGeo.dispose();
-      darkGeo.dispose();
+      const merged = mergeGeometries([structGeo, accentGeo], true);
+      structGeo.dispose();
+      accentGeo.dispose();
       merged.userData.shared = true;
       this.geoCache[key] = merged;
     }
     return this.geoCache[key];
   }
 
-  getRefugeColumnGeo(width, depth) {
-    const key = `refuge_col_${width.toFixed(2)}_${depth.toFixed(2)}`;
+  getRefugeCanopyGeo(width, depth, refugeHeight = altezzaRifugio(1.0), biomeId = 'balconies') {
+    const theme = REFUGE_THEMES[biomeId] || REFUGE_THEMES.balconies;
+    const style = theme.style;
+    const key = `refuge_canopy_${style}_${width.toFixed(2)}_${depth.toFixed(2)}_${refugeHeight.toFixed(2)}`;
     if (!this.geoCache[key]) {
-      const col = new THREE.BoxGeometry(width + 0.5, 3.4, depth + 0.4);
-      col.translate(0, 0.2 + 1.7, 0.05);
-      const rim = new THREE.BoxGeometry(width + 0.56, 0.1, depth + 0.46);
-      rim.translate(0, 0.2 + 3.4, 0.05);
-      const merged = mergeGeometries([col, rim], false);
-      col.dispose();
-      rim.dispose();
+      const w = width + REFUGE_SIDE_MARGIN * 2;
+      const d = depth + 0.4;
+      const topY = 0.2 + refugeHeight;
+      const parts = [];
+
+      if (style === 'pergola') {
+        const count = 6;
+        const step = w / count;
+        for (let i = 0; i < count; i++) {
+          const slat = new THREE.BoxGeometry(step * 0.55, 0.07, d);
+          slat.translate(-w * 0.5 + step * (i + 0.5), topY + 0.04, 0.05);
+          parts.push(slat);
+        }
+      } else if (style === 'awning') {
+        const roof = new THREE.BoxGeometry(w, 0.08, d);
+        roof.translate(0, topY + 0.04, 0.05);
+        parts.push(roof);
+        const valance = new THREE.BoxGeometry(w, 0.22, 0.06);
+        valance.translate(0, topY - 0.08, d * 0.5 + 0.05);
+        parts.push(valance);
+      } else if (style === 'dome' || style === 'arch') {
+        const baseCap = new THREE.BoxGeometry(w, 0.07, d);
+        baseCap.translate(0, topY + 0.02, 0.05);
+        parts.push(baseCap);
+        const upperCap = new THREE.BoxGeometry(w * 0.72, 0.14, d * 0.72);
+        upperCap.translate(0, topY + 0.12, 0.05);
+        parts.push(upperCap);
+      } else {
+        // glass / scaffold
+        const panel = new THREE.BoxGeometry(w, 0.07, d);
+        panel.translate(0, topY + 0.03, 0.05);
+        parts.push(panel);
+      }
+
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
       merged.userData.shared = true;
       this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getRefugeDebugZoneGeo(width, depth, refugeHeight) {
+    const key = `refuge_dbg_${width.toFixed(2)}_${depth.toFixed(2)}_${refugeHeight.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const box = new THREE.BoxGeometry(
+        width + REFUGE_SIDE_MARGIN * 2,
+        refugeHeight + 0.3,
+        depth + 0.4
+      );
+      box.translate(0, 0.2 - 0.15 + refugeHeight * 0.5, 0.05);
+      const edges = new THREE.EdgesGeometry(box);
+      box.dispose();
+      edges.userData.shared = true;
+      this.geoCache[key] = edges;
     }
     return this.geoCache[key];
   }
@@ -304,6 +479,9 @@ export class PlatformManager {
     this.rng = mulberry32(this.seed);
     this.nextRestY = startY + 25 + this.rng() * 10;
     this.nextCheckpointRestY = Math.floor(startY / 50 + 1) * 50;
+    this.approachTimer = 0;
+    this.approachPlat = null;
+    if (this.approachSprite) this.approachSprite.visible = false;
 
     // Starting balcony on front face
     this.spawnPlatform({
@@ -366,6 +544,14 @@ export class PlatformManager {
           targetS = midS;
           needsRebuild = true;
         }
+      }
+    }
+
+    if (!plat.isCorner) {
+      const clampedS = this.clampInsideFace(targetS, targetWidth * 0.5);
+      if (Math.abs(shortestSDiff(plat.s, clampedS)) > 0.01) {
+        targetS = clampedS;
+        needsRebuild = true;
       }
     }
 
@@ -609,6 +795,8 @@ export class PlatformManager {
       let range = type === 'moving' ? 1.8 + this.rng() * 0.8 : 0;
 
       // Controllo spazioLibero con ripieghi orizzontali e verticali
+      const maxMainY = this.highestY + 2.9 * gravBoost;
+      let placed = false;
       for (let vTry = 0; vTry < 5; vTry++) {
         const offsets = [0, dir * 2.5, -dir * 2.5, dir * 4.2];
         let found = false;
@@ -633,14 +821,36 @@ export class PlatformManager {
             break;
           }
         }
-        if (found) break;
+        if (found) {
+          placed = true;
+          break;
+        }
         if (type === 'moving' && vTry === 4) {
           type = 'balcony';
           range = 0;
           finalPos = resolvePosition(nextS, nextY);
           break;
         }
+        if (nextY + 0.4 > maxMainY) break;
         nextY += 0.4;
+      }
+
+      if (!placed) {
+        nextY = Math.min(nextY, maxMainY);
+        finalPos = resolvePosition(nextS, nextY);
+        const effHalf = finalPos.corner ? Math.max(1.15, width * 0.72) : halfWidth;
+        for (let i = this.platforms.length - 1; i >= 0; i--) {
+          const op = this.platforms[i];
+          if (!op.isMainPath && !op.isStarter && Math.abs(op.y - nextY) < 1.6) {
+            const opS = op.type === 'moving' ? op.baseS : op.s;
+            const opR = op.type === 'moving' ? op.range : 0;
+            if (Math.abs(shortestSDiff(finalPos.sPos, opS)) < effHalf + op.halfWidth + opR + 0.4) {
+              this.scene.remove(op.group);
+              this.disposeGroup(op.group);
+              this.platforms.splice(i, 1);
+            }
+          }
+        }
       }
 
       nextS = finalPos.sPos;
@@ -794,44 +1004,59 @@ export class PlatformManager {
       extra.visualGroup = inner;
       group.add(inner);
     } else {
+      const biome = isRest ? getBiomeForHeight(y) : null;
+      const refugeHeight = isRest ? altezzaRifugio(biome.gravityScale) : 0;
       if (isRest) {
-        const tealMat = this.getSharedMat('refuge_teal', () =>
-          this.makeMat({ color: 0x5eead4, roughness: 0.6, metalness: 0.05 })
+        const theme = REFUGE_THEMES[biome.id] || REFUGE_THEMES.balconies;
+        const structMat = this.getSharedMat(`refuge_struct_${biome.id}`, () =>
+          this.makeMat({ color: theme.slab, roughness: 0.72, metalness: 0.1 })
         );
-        const goldMat = this.getSharedMat('refuge_gold', () =>
+        const accentMat = this.getSharedMat(`refuge_accent_${biome.id}`, () =>
           this.makeMat({
-            color: 0xfbbf24,
-            emissive: 0xb45309,
-            emissiveIntensity: 0.35,
+            color: theme.accent,
+            emissive: theme.accent,
+            emissiveIntensity: 0.4,
             roughness: 0.35,
-            metalness: 0.3,
+            metalness: 0.25,
           })
         );
-        const darkMat = this.getSharedMat('refuge_dark', () =>
-          this.makeMat({ color: 0x134e4a, roughness: 0.9 })
-        );
         const refugeMesh = new THREE.Mesh(
-          this.getRefugeGeo(width, depth, isColorblindMode()),
-          [tealMat, goldMat, darkMat]
+          this.getRefugeGeo(width, depth, isColorblindMode(), biome.id, refugeHeight),
+          [structMat, accentMat]
         );
         refugeMesh.castShadow = true;
         refugeMesh.receiveShadow = true;
         group.add(refugeMesh);
 
-        const colDimMat = this.getSharedMat('refuge_col_dim', () =>
-          new THREE.MeshBasicMaterial({
-            color: 0x5eead4,
-            transparent: true,
-            opacity: 0.11,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          })
+        const canopyMat = new THREE.MeshBasicMaterial({
+          color: theme.canopy,
+          transparent: true,
+          opacity: theme.canopyOpacity,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        const canopyMesh = new THREE.Mesh(
+          this.getRefugeCanopyGeo(width, depth, refugeHeight, biome.id),
+          canopyMat
         );
-        const colMesh = new THREE.Mesh(this.getRefugeColumnGeo(width, depth), colDimMat);
-        group.add(colMesh);
-        extra.refugeCol = colMesh;
-        extra.refugeLit = false;
+        group.add(canopyMesh);
+        extra.refugeCol = canopyMesh;
+        extra.refugeCanopyMat = canopyMat;
+        extra.refugeTheme = theme;
+        extra.refugeLitLerp = 0;
+        extra.refugeHeight = refugeHeight;
+        extra.approachShown = false;
+        if (this.debugShowRefugeZone) {
+          const dbgMat = this.getSharedMat('refuge_dbg_wire', () =>
+            new THREE.LineBasicMaterial({ color: 0x22d3ee })
+          );
+          const dbgWire = new THREE.LineSegments(
+            this.getRefugeDebugZoneGeo(width, depth, refugeHeight),
+            dbgMat
+          );
+          group.add(dbgWire);
+          extra.refugeDebugWire = dbgWire;
+        }
       } else if (type === 'balcony') {
         const slabMat = this.getSharedMat(isStarter ? 'balcony_starter' : 'balcony', () =>
           this.makeMat({
@@ -951,15 +1176,28 @@ export class PlatformManager {
         extra.graceTimer = 0;
         extra.solid = true;
       } else if (type === 'ice_glass') {
-        const glassMat = this.getSharedMat('ice_glass', () =>
-          this.makeMat({
+        const glassMat = this.getSharedMat('ice_glass', () => {
+          const mat = this.makeMat({
             color: 0xbae6fd,
             roughness: 0.08,
-            metalness: 0.15,
+            metalness: 0.25,
             transparent: true,
             opacity: 0.82,
-          })
-        );
+          });
+          if (this.quality === 'high') {
+            mat.onBeforeCompile = (shader) => {
+              shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <dithering_fragment>',
+                `
+                float iceFresnel = pow(1.0 - abs(dot(normalize(vNormal), vec3(0.0, 0.0, 1.0))), 2.2);
+                gl_FragColor.rgb += vec3(0.55, 0.88, 1.0) * iceFresnel * 0.45;
+                #include <dithering_fragment>
+                `
+              );
+            };
+          }
+          return mat;
+        });
         const glassMesh = new THREE.Mesh(this.getBoxGeo(width, 0.2, depth), glassMat);
         glassMesh.receiveShadow = true;
         group.add(glassMesh);
@@ -1011,7 +1249,7 @@ export class PlatformManager {
     }
 
     if (plat.type === 'moving') {
-      const tr = getPerimeterTransform(plat.s, 0.68);
+      const tr = getPerimeterTransformInto(plat.s, 0.68, this._tmpApproachTr);
       plat.group.position.set(tr.x, plat.y - plat.bounceAnim * 0.25, tr.z);
       plat.group.rotation.y = tr.angle;
       return;
@@ -1143,46 +1381,84 @@ export class PlatformManager {
         }
       }
 
-      if (p.isRest && p.refugeCol) {
-        const isLit = Boolean(player && player.alRiparo && player.lastLandedPlat === p);
-        if (p.refugeLit !== isLit) {
-          p.refugeLit = isLit;
-          p.refugeCol.material = isLit
-            ? this.getSharedMat('refuge_col_lit', () =>
-                new THREE.MeshBasicMaterial({
-                  color: 0x99f6e4,
-                  transparent: true,
-                  opacity: 0.26,
-                  blending: THREE.AdditiveBlending,
-                  depthWrite: false,
-                  side: THREE.DoubleSide,
-                })
-              )
-            : this.getSharedMat('refuge_col_dim', () =>
-                new THREE.MeshBasicMaterial({
-                  color: 0x5eead4,
-                  transparent: true,
-                  opacity: 0.11,
-                  blending: THREE.AdditiveBlending,
-                  depthWrite: false,
-                  side: THREE.DoubleSide,
-                })
-              );
+      if (p.isRest && p.refugeCanopyMat && p.refugeTheme) {
+        const targetLit = player && player.alRiparo && player.lastLandedPlat === p ? 1 : 0;
+        const prevLerp = p.refugeLitLerp || 0;
+        if (prevLerp !== targetLit) {
+          const step = dt * 4; // 0,25 s di transizione
+          p.refugeLitLerp =
+            targetLit > prevLerp
+              ? Math.min(1, prevLerp + step)
+              : Math.max(0, prevLerp - step);
+          const t = p.refugeLitLerp;
+          const th = p.refugeTheme;
+          p.refugeCanopyMat.opacity = th.canopyOpacity + t * Math.min(0.32, 0.85 - th.canopyOpacity);
+          this._tmpColorA.setHex(th.canopy);
+          this._tmpColorB.setHex(th.canopyLit);
+          p.refugeCanopyMat.color.copy(this._tmpColorA).lerp(this._tmpColorB, t);
         }
-        if (!isReducedMotion() && !isReducedFlashes()) {
-          const sPulse = 1 + Math.sin(time * 4.0) * 0.02;
-          p.refugeCol.scale.set(sPulse, 1, sPulse);
-        } else {
-          p.refugeCol.scale.set(1, 1, 1);
+        // Icona scudo di avvicinamento nella parte alta dello schermo (max 1 alla volta, 2 s)
+        const camY = cullBelowY + 24;
+        if (!p.approachShown && p.y >= camY + 3.5 && p.y <= camY + 11.5) {
+          p.approachShown = true;
+          this.approachPlat = p;
+          this.approachTimer = 2.0;
         }
       }
 
       this.syncTransform(p);
 
       if (p.y < cullBelowY) {
+        if (this.approachPlat === p) {
+          this.approachPlat = null;
+          this.approachTimer = 0;
+        }
         this.scene.remove(p.group);
         this.disposeGroup(p.group);
         this.platforms.splice(i, 1);
+      }
+    }
+
+    if (this.approachTimer > 0 && this.approachPlat) {
+      this.approachTimer = Math.max(0, this.approachTimer - dt);
+      if (!this.approachSprite) {
+        const tex = createRefugeShieldTexture();
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+        this.approachSprite = new THREE.Sprite(mat);
+        this.approachSprite.scale.set(0.95, 0.95, 1);
+        this.approachSprite.renderOrder = 10;
+        this.scene.add(this.approachSprite);
+      }
+      const ap = this.approachPlat;
+      const tr = getPerimeterTransformInto(ap.s, 1.0, this._tmpApproachTr);
+      const bob = isReducedMotion() ? 0 : Math.sin(time * 5.0) * 0.16;
+      const h = ap.refugeHeight || 4.8;
+      this.approachSprite.position.set(tr.x, ap.y + ap.topOffset + h + 0.75 + bob, tr.z);
+      this.approachSprite.material.opacity = Math.min(1, this.approachTimer * 2);
+      this.approachSprite.visible = this.approachTimer > 0;
+    } else if (this.approachSprite) {
+      this.approachSprite.visible = false;
+    }
+  }
+
+  setDebugShowRefugeZone(enabled) {
+    this.debugShowRefugeZone = Boolean(enabled);
+    for (let i = 0; i < this.platforms.length; i++) {
+      const p = this.platforms[i];
+      if (!p.isRest) continue;
+      if (this.debugShowRefugeZone && !p.refugeDebugWire) {
+        const dbgMat = this.getSharedMat('refuge_dbg_wire', () =>
+          new THREE.LineBasicMaterial({ color: 0x22d3ee })
+        );
+        const refugeHeight = p.refugeHeight || altezzaRifugio(getBiomeForHeight(p.y).gravityScale);
+        const dbgWire = new THREE.LineSegments(
+          this.getRefugeDebugZoneGeo(p.width, 1.45, refugeHeight),
+          dbgMat
+        );
+        p.group.add(dbgWire);
+        p.refugeDebugWire = dbgWire;
+      } else if (p.refugeDebugWire) {
+        p.refugeDebugWire.visible = this.debugShowRefugeZone;
       }
     }
   }

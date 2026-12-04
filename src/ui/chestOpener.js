@@ -411,7 +411,6 @@ export class ChestOpener {
     closeDialogFocus(this.overlay);
     for (const el of this._hiddenScreens) {
       el.classList.remove('hidden');
-      el.inert = false;
     }
     this._hiddenScreens = [];
     this.game.customSceneOverride = null;

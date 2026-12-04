@@ -1,5 +1,81 @@
 import * as THREE from 'three';
 
+let _defaultAnisotropy = 1;
+const _managedTextures = new Set();
+
+export function setGlobalTextureAnisotropy(val) {
+  _defaultAnisotropy = Math.max(1, val || 1);
+  _managedTextures.forEach((tex) => {
+    tex.anisotropy = _defaultAnisotropy;
+    tex.needsUpdate = true;
+  });
+}
+
+export function configurePixelTexture(tex, isColor = true) {
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = _defaultAnisotropy;
+  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+  _managedTextures.add(tex);
+  return tex;
+}
+
+export function createNormalMapFromTexture(colorTex, strength = 1.6) {
+  const srcCanvas = colorTex?.image;
+  if (!srcCanvas) return null;
+  const w = srcCanvas.width || 64;
+  const h = srcCanvas.height || 64;
+  const srcCtx = srcCanvas.getContext('2d');
+  if (!srcCtx) return null;
+  const srcData = srcCtx.getImageData(0, 0, w, h).data;
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = w;
+  outCanvas.height = h;
+  const outCtx = outCanvas.getContext('2d');
+  const outImg = outCtx.createImageData(w, h);
+  const outData = outImg.data;
+
+  const lum = (x, y) => {
+    const cx = ((x % w) + w) % w;
+    const cy = ((y % h) + h) % h;
+    const idx = (cy * w + cx) * 4;
+    return (srcData[idx] * 0.299 + srcData[idx + 1] * 0.587 + srcData[idx + 2] * 0.114) / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (lum(x + 1, y) - lum(x - 1, y)) * strength;
+      const dy = (lum(x, y + 1) - lum(x, y - 1)) * strength;
+      let nx = -dx;
+      let ny = -dy;
+      let nz = 1.0;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const idx = (y * w + x) * 4;
+      outData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      outData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      outData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      outData[idx + 3] = 255;
+    }
+  }
+  outCtx.putImageData(outImg, 0, 0);
+
+  const nTex = new THREE.CanvasTexture(outCanvas);
+  nTex.magFilter = THREE.NearestFilter;
+  nTex.minFilter = THREE.LinearMipmapLinearFilter;
+  nTex.generateMipmaps = true;
+  nTex.anisotropy = _defaultAnisotropy;
+  nTex.wrapS = colorTex.wrapS;
+  nTex.wrapT = colorTex.wrapT;
+  nTex.repeat.copy(colorTex.repeat);
+  _managedTextures.add(nTex);
+  return nTex;
+}
+
 function makePixelCanvas(size, drawFn) {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -9,13 +85,9 @@ function makePixelCanvas(size, drawFn) {
   drawFn(ctx, size);
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return configurePixelTexture(tex, true);
 }
 
 export function createBrickTexture(baseHex, mortarHex, repeatX = 4, repeatY = 4) {
@@ -191,6 +263,45 @@ export function createRadialGlowTexture(innerRgba = 'rgba(255,255,255,0.9)', out
   grad.addColorStop(1, outerRgba);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createRefugeShieldTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 64, 64);
+
+  // Scudo stilizzato con contorno scuro
+  ctx.beginPath();
+  ctx.moveTo(32, 6);
+  ctx.lineTo(54, 14);
+  ctx.lineTo(54, 32);
+  ctx.quadraticCurveTo(54, 49, 32, 58);
+  ctx.quadraticCurveTo(10, 49, 10, 32);
+  ctx.lineTo(10, 14);
+  ctx.closePath();
+
+  ctx.fillStyle = '#5eead4';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#0f172a';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(32, 13);
+  ctx.lineTo(47, 19);
+  ctx.lineTo(47, 31);
+  ctx.quadraticCurveTo(47, 43, 32, 50);
+  ctx.quadraticCurveTo(17, 43, 17, 31);
+  ctx.lineTo(17, 19);
+  ctx.closePath();
+  ctx.fillStyle = '#fbbf24';
+  ctx.fill();
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
