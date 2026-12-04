@@ -303,6 +303,7 @@ export class Game {
       cornerKickAvailable: true,
       isBoosted: false,
       invulnTimer: 0,
+      rocketProtected: false,
       squash: 0,
       spin: 0,
     };
@@ -325,6 +326,8 @@ export class Game {
     this.runStartTime = performance.now();
     this.newRecordNotified = false;
     this.powerups = { magnet: 0, shield: 0, rocket: 0, slowmo: 0 };
+    this.rocketTarget = null;
+    this.rocketTargetSearched = false;
     this.collectedTowerChest = null;
     this.lastCheckpoint = null;
     this.checkpointUsed = false;
@@ -1066,6 +1069,9 @@ export class Game {
       this.powerups.shield = getShieldDuration();
     } else if (type === 'rocket') {
       this.powerups.rocket = 2.6;
+      this.player.rocketProtected = true;
+      this.rocketTarget = null;
+      this.rocketTargetSearched = false;
       this.fovBoost = 6.0;
     } else if (type === 'slowmo') {
       this.powerups.slowmo = 5.0;
@@ -1215,7 +1221,18 @@ export class Game {
     const rawWindVel = this.hazardManager.getWindVelocity(this.currentBiomeId, p.y);
     // Il giocatore fermo sulla piattaforma non scivola via per il vento
     const windVel = !p.grounded || Math.abs(moveAxis) > 0.05 ? rawWindVel : 0;
-    const targetVs = moveAxis * MOVE_SPEED;
+    let targetVs = moveAxis * MOVE_SPEED;
+    if (this.rocketTarget && !this.rocketTarget.broken) {
+      const diffS = shortestSDiff(p.s, this.rocketTarget.s);
+      const dirToTarget = Math.sign(diffS);
+      if (
+        Math.abs(diffS) > 0.15 &&
+        (Math.abs(moveAxis) < 0.05 || Math.sign(moveAxis) === dirToTarget)
+      ) {
+        const guideSpeed = Math.min(MOVE_SPEED * 0.6, Math.abs(diffS) * 4.0) * dirToTarget;
+        targetVs += guideSpeed;
+      }
+    }
     const onIce = p.grounded && p.standingPlat && p.standingPlat.type === 'ice_glass';
     let totalVs;
     if (onIce) {
@@ -1334,7 +1351,10 @@ export class Game {
       p.isBoosted = true;
       p.grounded = false;
       p.standingPlat = null;
-      p.invulnTimer = Math.max(p.invulnTimer, 0.25);
+      p.rocketProtected = true;
+      if (this.powerups.rocket <= 0.6 && !this.rocketTargetSearched) {
+        this.prepareRocketLanding();
+      }
     } else {
       p.vy += GRAVITY * currentBiome.gravityScale * dt;
     }
@@ -1361,6 +1381,13 @@ export class Game {
             p.standingPlat = plat;
             p.lastPlatS = plat.s;
             this.platformManager.triggerStep(plat);
+            if (p.rocketProtected || this.rocketTarget) {
+              p.rocketProtected = false;
+              if (this.rocketTarget) {
+                this.platformManager.clearLandingPadRing(this.rocketTarget);
+                this.rocketTarget = null;
+              }
+            }
 
             if (plat.type === 'awning') {
               p.vy = AWNING_BOUNCE_VEL;
@@ -1494,6 +1521,80 @@ export class Game {
         this.trySpawnValidBarricade(this.lastBarricadeY, bBiome.id);
       }
     }
+  }
+
+  prepareRocketLanding() {
+    this.rocketTargetSearched = true;
+    const p = this.player;
+    const tRem = Math.max(0, this.powerups.rocket);
+    const yAtEnd = p.y + 16.5 * tRem;
+    const endBiome = getBiomeForHeight(Math.max(0, Math.floor(yAtEnd)));
+    const apice = yAtEnd + (16.5 * 16.5) / (2 * Math.abs(GRAVITY) * endBiome.gravityScale);
+
+    this.platformManager.ensureGeneratedUpTo(apice + 12, getBiomeForHeight);
+
+    let best = null;
+    let bestDist = Infinity;
+    const plats = this.platformManager.platforms;
+    for (let i = 0; i < plats.length; i++) {
+      const pl = plats[i];
+      if (!pl.isMainPath || pl.broken) continue;
+      const top = pl.y + pl.topOffset;
+      if (top >= apice - 3.5 && top <= apice - 0.8) {
+        const d = Math.abs(shortestSDiff(p.s, pl.s));
+        if (d < bestDist) {
+          bestDist = d;
+          best = pl;
+        }
+      }
+    }
+
+    if (!best) {
+      const padW = 3.5;
+      const padHalf = padW * 0.5;
+      const padS = this.platformManager.clampInsideFace(p.s, padHalf);
+      let padY = apice - 1.8;
+      for (let t = 0; t < 4; t++) {
+        if (this.platformManager.spazioLibero(padS, padY, padHalf)) break;
+        padY -= 0.4;
+      }
+      best = this.platformManager.spawnPlatform({
+        s: padS,
+        y: padY,
+        width: padW,
+        type: 'balcony',
+        isMainPath: true,
+      });
+      // Controlla raggiungibilità della piattaforma successiva
+      let nextMain = null;
+      for (let i = 0; i < plats.length; i++) {
+        const pl = plats[i];
+        if (pl !== best && pl.isMainPath && !pl.broken && pl.y > best.y + 0.2) {
+          nextMain = pl;
+          break;
+        }
+      }
+      if (nextMain) {
+        const ds = shortestSDiff(best.s, nextMain.s);
+        const dy = nextMain.y - best.y;
+        if (Math.abs(ds) > 5.6 || dy > 2.9) {
+          const bridgeS = this.platformManager.clampInsideFace(wrapS(best.s + ds * 0.5), 1.2);
+          const bridgeY = best.y + dy * 0.5;
+          if (this.platformManager.spazioLibero(bridgeS, bridgeY, 1.2)) {
+            this.platformManager.spawnPlatform({
+              s: bridgeS,
+              y: bridgeY,
+              width: 2.4,
+              type: 'balcony',
+              isMainPath: true,
+            });
+          }
+        }
+      }
+    }
+
+    this.platformManager.convertToLandingPad(best);
+    this.rocketTarget = best;
   }
 
   isBarricadePosValid(s, y, face) {
@@ -1840,7 +1941,7 @@ export class Game {
         }
       }
 
-      if (hitKind && this.player.invulnTimer <= 0) {
+      if (hitKind && this.player.invulnTimer <= 0 && !this.player.rocketProtected) {
         if (this.powerups.shield > 0) {
           this.powerups.shield = 0;
           this.player.invulnTimer = 1.2;

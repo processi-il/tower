@@ -247,10 +247,10 @@ export class PlatformManager {
     return wrapS(face * FACE_WIDTH + FACE_WIDTH * 0.5);
   }
 
-  spazioLibero(s, y, halfWidth, range = 0) {
+  spazioLibero(s, y, halfWidth, range = 0, ignorePlat = null) {
     for (let i = 0; i < this.platforms.length; i++) {
       const p = this.platforms[i];
-      if (p.broken) continue;
+      if (p === ignorePlat || p.broken) continue;
       if (Math.abs(p.y - y) >= 1.6) continue;
       const pS = p.type === 'moving' ? p.baseS : p.s;
       const pRange = p.type === 'moving' ? p.range : 0;
@@ -260,6 +260,121 @@ export class PlatformManager {
       }
     }
     return true;
+  }
+
+  convertToLandingPad(plat) {
+    if (!plat || plat.broken) return;
+    let needsRebuild = plat.type !== 'balcony';
+    let targetWidth = plat.width;
+    let targetS = plat.s;
+
+    if (!plat.isCorner && plat.width < 3.0) {
+      const candWidth = 3.0;
+      const candHalf = candWidth * 0.5;
+      const candS = this.clampInsideFace(plat.s, candHalf);
+      if (this.spazioLibero(candS, plat.y, candHalf, 0, plat)) {
+        targetWidth = candWidth;
+        targetS = candS;
+        needsRebuild = true;
+      } else {
+        const midWidth = 2.6;
+        const midHalf = midWidth * 0.5;
+        const midS = this.clampInsideFace(plat.s, midHalf);
+        if (midWidth > plat.width && this.spazioLibero(midS, plat.y, midHalf, 0, plat)) {
+          targetWidth = midWidth;
+          targetS = midS;
+          needsRebuild = true;
+        }
+      }
+    }
+
+    if (needsRebuild) {
+      while (plat.group.children.length > 0) {
+        const ch = plat.group.children[0];
+        plat.group.remove(ch);
+        this.disposeGroup(ch);
+      }
+      plat.type = 'balcony';
+      plat.broken = false;
+      plat.solid = true;
+      plat.topOffset = 0.14;
+      plat.s = targetS;
+      plat.width = targetWidth;
+      plat.halfWidth = plat.isCorner ? Math.max(1.15, targetWidth * 0.72) : targetWidth * 0.5;
+      plat.visualGroup = null;
+      plat.blade = null;
+      plat.mat = null;
+      plat.landingPadRing = null;
+
+      if (plat.isCorner) {
+        const cornerIdx = Math.round(wrapS(plat.s) / FACE_WIDTH) % 4;
+        const inner = new THREE.Group();
+        const mat = this.getSharedMat('balcony', () =>
+          this.makeMat({ map: this.balconyTex, color: 0xffffff, roughness: 0.85 })
+        );
+        this.buildCornerGeometry(inner, {
+          armLen: Math.max(1.05, plat.width * 0.72),
+          depth: 1.35,
+          thickness: 0.28,
+          mat,
+          type: 'balcony',
+          extra: {},
+        });
+        const rotMap = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+        inner.rotation.y = rotMap[cornerIdx];
+        plat.group.add(inner);
+      } else {
+        const slabMat = this.getSharedMat('balcony', () =>
+          this.makeMat({ map: this.balconyTex, color: 0xffffff, roughness: 0.85 })
+        );
+        const meshMain = new THREE.Mesh(this.getBoxGeo(plat.width, 0.28, 1.35), slabMat);
+        meshMain.castShadow = true;
+        meshMain.receiveShadow = true;
+        plat.group.add(meshMain);
+
+        const railMat = this.getSharedMat('rail', () =>
+          this.makeMat({ color: 0x475569, roughness: 0.5 })
+        );
+        const railMesh = new THREE.Mesh(
+          this.getBalconyRailGeo(plat.width, 1.35, this.quality === 'high'),
+          railMat
+        );
+        plat.group.add(railMesh);
+      }
+    }
+
+    if (!plat.landingPadRing) {
+      if (!this.geoCache.landing_ring) {
+        const rg = new THREE.RingGeometry(0.45, 0.78, 24);
+        rg.rotateX(-Math.PI / 2);
+        rg.userData.shared = true;
+        this.geoCache.landing_ring = rg;
+      }
+      const ringMat = this.getSharedMat('landing_ring', () =>
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      const ring = new THREE.Mesh(this.geoCache.landing_ring, ringMat);
+      ring.position.set(0, plat.topOffset + 0.04, 0);
+      if (plat.isCorner) {
+        ring.position.set(TOWER_HALF + 0.68, plat.topOffset + 0.04, TOWER_HALF + 0.68);
+      }
+      plat.group.add(ring);
+      plat.landingPadRing = ring;
+    }
+
+    this.syncTransform(plat);
+  }
+
+  clearLandingPadRing(plat) {
+    if (!plat || !plat.landingPadRing) return;
+    plat.group.remove(plat.landingPadRing);
+    plat.landingPadRing = null;
   }
 
   hasAwningBelow(s, y) {

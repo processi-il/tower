@@ -19,7 +19,7 @@ export function initDebugPanel(game) {
     <div class="dbg-actions">
       <button data-pw="magnet">🧲</button>
       <button data-pw="shield">🛡️</button>
-      <button data-pw="rocket">🚀</button>
+      <button data-pw="rocket">🚀 Dai razzo</button>
       <button data-pw="slowmo">⏱️</button>
       <button data-pw="heart">❤️</button>
       <button id="dbg-coins">+100🪙</button>
