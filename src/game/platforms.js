@@ -462,14 +462,23 @@ export class PlatformManager {
     return this.awningTexCache[hexColor];
   }
 
-  reset(startY = 0, seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0, isBeginner = false) {
+  reset(
+    startY = 0,
+    seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
+    isBeginner = false,
+    startOptions = null
+  ) {
     for (const p of this.platforms) {
       this.scene.remove(p.group);
       this.disposeGroup(p.group);
     }
     this.platforms = [];
     this.highestY = startY;
-    this.lastS = 3.0;
+    const isCpStart = Boolean(startOptions?.isRest);
+    const startW = isCpStart ? 4.2 : 5.0;
+    const startS =
+      startOptions?.s !== undefined ? this.clampInsideFace(startOptions.s, startW * 0.5) : 3.0;
+    this.lastS = startS;
     this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
@@ -478,18 +487,22 @@ export class PlatformManager {
     this.isBeginner = Boolean(isBeginner);
     this.rng = mulberry32(this.seed);
     this.nextRestY = startY + 25 + this.rng() * 10;
-    this.nextCheckpointRestY = Math.floor(startY / 50 + 1) * 50;
+    this.nextCheckpointRestY = isCpStart
+      ? Math.floor((startY + 5) / 50 + 1) * 50
+      : Math.floor(startY / 50 + 1) * 50;
     this.approachTimer = 0;
     this.approachPlat = null;
     if (this.approachSprite) this.approachSprite.visible = false;
 
-    // Starting balcony on front face
+    // Piattaforma di partenza (balcone iniziale o Rifugio checkpoint)
     this.spawnPlatform({
-      s: 3.0,
+      s: startS,
       y: startY,
-      width: 5.0,
+      width: startW,
       type: 'balcony',
-      isStarter: true,
+      isStarter: !isCpStart,
+      isRest: isCpStart,
+      isMainPath: true,
     });
   }
 
@@ -1178,19 +1191,19 @@ export class PlatformManager {
       } else if (type === 'ice_glass') {
         const glassMat = this.getSharedMat('ice_glass', () => {
           const mat = this.makeMat({
-            color: 0xbae6fd,
+            color: 0xe0f2fe,
             roughness: 0.08,
             metalness: 0.25,
             transparent: true,
-            opacity: 0.82,
+            opacity: 0.85,
           });
-          if (this.quality === 'high') {
+          if (this.quality !== 'low') {
             mat.onBeforeCompile = (shader) => {
               shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <dithering_fragment>',
                 `
-                float iceFresnel = pow(1.0 - abs(dot(normalize(vNormal), vec3(0.0, 0.0, 1.0))), 2.2);
-                gl_FragColor.rgb += vec3(0.55, 0.88, 1.0) * iceFresnel * 0.45;
+                float iceFresnel = pow(1.0 - abs(dot(normalize(vNormal), vec3(0.0, 0.0, 1.0))), 2.0);
+                gl_FragColor.rgb += vec3(0.75, 0.94, 1.0) * iceFresnel * 0.55;
                 #include <dithering_fragment>
                 `
               );
@@ -1202,13 +1215,21 @@ export class PlatformManager {
         glassMesh.receiveShadow = true;
         group.add(glassMesh);
 
-        // Bright frosty rim highlight
+        // Bordo superiore ghiacciato molto chiaro (visibile in Bassa/Media/Alta)
         const rimMat = this.getSharedMat('ice_rim', () =>
-          this.makeMat({ color: 0xf0f9ff, emissive: 0x38bdf8, emissiveIntensity: 0.4 })
+          this.makeMat({ color: 0xffffff, emissive: 0xbae6fd, emissiveIntensity: 0.75 })
         );
-        const rim = new THREE.Mesh(this.getBoxGeo(width, 0.05, 0.08), rimMat);
+        const rim = new THREE.Mesh(this.getBoxGeo(width + 0.04, 0.06, 0.1), rimMat);
         rim.position.set(0, 0.09, depth * 0.46);
         group.add(rim);
+
+        // Ombra di contatto sul muro della torre per staccare la cornice dalla facciata
+        const shadowMat = this.getSharedMat('ice_wall_shadow', () =>
+          new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.55 })
+        );
+        const wallShadow = new THREE.Mesh(this.getBoxGeo(width + 0.06, 0.12, 0.06), shadowMat);
+        wallShadow.position.set(0, -0.1, -depth * 0.48);
+        group.add(wallShadow);
       }
     }
 

@@ -335,8 +335,13 @@ export class Game {
   }
 
   resetWorld(startY = 0, customSeed = null) {
-    const seed =
-      customSeed !== null
+    this.ricostruisciMondoDa(startY, { preserveRun: false, customSeed });
+  }
+
+  ricostruisciMondoDa(startY = 0, { preserveRun = false, cpS = 3.0, customSeed = null } = {}) {
+    const seed = preserveRun
+      ? ((this.runSeed || 1) ^ Math.imul(Math.round(startY), 2654435761)) >>> 0
+      : customSeed !== null
         ? customSeed >>> 0
         : this.forcedSeed !== null
           ? this.forcedSeed >>> 0
@@ -344,37 +349,75 @@ export class Game {
             ? dateToSeed('daily_' + getTodayKey(0)) >>> 0
             : (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
 
-    this.isBeginnerRun = saveManager.data.stats.gamesPlayed < 2;
-    this.hazardRng = mulberry32((seed ^ 0x517cc1b7) >>> 0);
+    if (!preserveRun) {
+      this.runSeed = seed;
+      this.isBeginnerRun = saveManager.data.stats.gamesPlayed < 2;
+      this.hazardRng = mulberry32((seed ^ 0x517cc1b7) >>> 0);
+    }
+
+    const minNextCpY = preserveRun ? Math.round(startY / 50) * 50 + 50 : null;
     this.towerBuilder.reset(startY);
-    this.platformManager.reset(startY, seed, this.isBeginnerRun);
+    this.platformManager.reset(
+      startY,
+      seed,
+      this.isBeginnerRun,
+      preserveRun ? { s: cpS, isRest: true } : null
+    );
     this.ambientManager.reset(startY);
     this.hazardManager.reset(seed, startY);
-    this.collectibleManager.reset(startY, seed);
+    this.collectibleManager.reset(startY, seed, minNextCpY);
     this.collectibleManager.setFlagsVisible(this.state !== 'menu');
-    this.lastBarricadeY = Math.max(45, startY + 10);
+    this.lastBarricadeY = preserveRun ? startY + 10 : Math.max(45, startY + 10);
+
+    // Ricostruisci subito torre, piattaforme e collezionabili attorno al punto di partenza
+    this.towerBuilder.ensureGeneratedUpTo(startY + 34, startY - 22);
+    this.platformManager.ensureGeneratedUpTo(startY + 34, getBiomeForHeight);
+    this.collectibleManager.ensureGeneratedUpTo(
+      startY + 34,
+      this.platformManager.platforms,
+      this.gameMode,
+      this.isDebugRun,
+      this.maxLives
+    );
+
+    const startPlat = this.platformManager.platforms[0] || null;
+    if (preserveRun) {
+      const abovePlats = this.platformManager.platforms.filter(
+        (pl) => !pl.broken && pl.y > startY + 0.5 && pl.y <= startY + 34
+      );
+      const startBiome = getBiomeForHeight(Math.max(0, Math.floor(startY)));
+      const gravBoost = startBiome.gravityScale < 1 ? 1 / Math.sqrt(startBiome.gravityScale) : 1;
+      const firstReachable =
+        abovePlats.length > 0 && abovePlats[0].y - startY <= 2.95 * gravBoost;
+      if (abovePlats.length < 3 || !firstReachable) {
+        return false;
+      }
+    }
+
+    const spawnS = startPlat ? startPlat.s : 3.0;
+    const spawnY = startPlat ? startPlat.y + startPlat.topOffset + 0.05 : startY + 0.15;
 
     this.player = {
-      s: 3.0,
-      y: startY + 0.15,
-      prevS: 3.0,
-      prevY: startY + 0.15,
+      s: spawnS,
+      y: spawnY,
+      prevS: spawnS,
+      prevY: spawnY,
       vs: 0,
       vy: 0,
       facing: 1,
       grounded: true,
-      standingPlat: null,
-      lastPlatS: 3.0,
+      standingPlat: startPlat,
+      lastPlatS: spawnS,
       coyoteTimer: 0,
       jumpBuffer: 0,
-      autoJumpDelay: 0.4,
-      lastLandedPlat: null,
-      alRiparo: false,
+      autoJumpDelay: preserveRun ? 0.35 : 0.4,
+      lastLandedPlat: startPlat,
+      alRiparo: Boolean(startPlat?.isRest),
       refugeExitTimer: 0,
       lastPlatType: 'balcony',
       cornerKickAvailable: true,
       isBoosted: false,
-      invulnTimer: 0,
+      invulnTimer: preserveRun ? 2.0 : 0,
       rocketProtected: false,
       squash: 0,
       spin: 0,
@@ -382,37 +425,53 @@ export class Game {
 
     const modeKey = this.getActiveBestKey();
     this.maxLives = getMaxLives(modeKey);
-    this.lives = this.maxLives;
-    this.runCoins = 0;
-    this.combo = 0;
-    this.maxCombo = 0;
-    this.comboBonus = 0;
-    this.groundedComboTimer = 0;
-    this.perfectLandings = 0;
-    this.lastComboPlatId = null;
-    this.lastComboPlatY = startY;
-    this.totalLandings = 0;
-    this.cornerKicksCount = 0;
-    this.hadHitThisRun = false;
-    this.noHitMeters = 0;
-    this.runStartTime = performance.now();
-    this.newRecordNotified = false;
+    if (preserveRun) {
+      this.lives = Math.min(this.maxLives, 2);
+      this.combo = 0;
+      this.lastComboPlatId = null;
+      this.lastComboPlatY = startY;
+      this.checkpointUsed = true;
+      this.checkpointOfferTimer = 0;
+      this.pendingCheckpointReason = null;
+      this.lavaY = startY - 14;
+      if (this.lavaMesh) this.lavaMesh.position.y = this.lavaY;
+    } else {
+      this.lives = this.maxLives;
+      this.runCoins = 0;
+      this.combo = 0;
+      this.maxCombo = 0;
+      this.comboBonus = 0;
+      this.groundedComboTimer = 0;
+      this.perfectLandings = 0;
+      this.lastComboPlatId = null;
+      this.lastComboPlatY = startY;
+      this.totalLandings = 0;
+      this.cornerKicksCount = 0;
+      this.hadHitThisRun = false;
+      this.noHitMeters = 0;
+      this.runStartTime = performance.now();
+      this.newRecordNotified = false;
+      this.collectedTowerChest = null;
+      this.lastCheckpoint = null;
+      this.checkpointUsed = false;
+      this.checkpointOfferTimer = 0;
+      this.pendingCheckpointReason = null;
+      this.lavaY = -100;
+      if (this.lavaMesh) this.lavaMesh.visible = false;
+      this.gardenTimer = 0;
+      this.gardenTriggered = false;
+      this.gardenTargetY = this.hazardRng() < 0.35 ? 85 + this.hazardRng() * 90 : -1;
+      this.runElapsed = 0;
+      this.maxHeight = startY;
+      this.visitedBiomes = new Set();
+    }
+
     this.powerups = { magnet: 0, shield: 0, rocket: 0, slowmo: 0 };
-    this.renderPlayerS = 3.0;
-    this.renderPlayerY = startY + 0.15;
+    this.renderPlayerS = spawnS;
+    this.renderPlayerY = spawnY;
     this.rocketTarget = null;
     this.rocketTargetSearched = false;
-    this.collectedTowerChest = null;
-    this.lastCheckpoint = null;
-    this.checkpointUsed = false;
-    this.checkpointOfferTimer = 0;
-    this.pendingCheckpointReason = null;
-    this.lavaY = -100;
-    if (this.lavaMesh) this.lavaMesh.visible = false;
-    this.gardenTimer = 0;
-    this.gardenTriggered = false;
-    this.gardenTargetY = this.hazardRng() < 0.35 ? 85 + this.hazardRng() * 90 : -1;
-    this.runElapsed = 0;
+    this.rocketRescueUsed = false;
 
     this.deathTimer = 0;
     this.pendingGameOver = null;
@@ -439,33 +498,30 @@ export class Game {
     this.hudCache.hazard = '';
     this.hudCache.alRiparo = false;
     if (this.playerMesh) this.playerMesh.visible = true;
-    this.maxHeight = startY;
     this.cameraY = startY + 2.0;
     this.cameraMaxY = startY + 2.0;
-    this.cameraAngle = ANGLE_ZERO + (3 / PERIMETER) * Math.PI * 2 + CAMERA_LATERAL_BIAS;
+    this.cameraAngle = ANGLE_ZERO + (spawnS / PERIMETER) * Math.PI * 2 + CAMERA_LATERAL_BIAS;
     this.cameraAngVel = 0;
     this.cameraYVel = 0;
     this.smoothVs = 0;
     this.cameraAngVelDeg = 0;
     this.playerVisualYaw = 0;
-    this.currentBiomeId = null;
-    this.visitedBiomes = new Set();
+    if (!preserveRun) {
+      this.currentBiomeId = null;
+    } else {
+      const b = getBiomeForHeight(Math.max(0, Math.floor(startY)));
+      this.skyTopColor.set(b.skyTop);
+      this.skyBottomColor.set(b.skyBottom);
+      this.scene.fog.color.set(b.skyBottom);
+    }
     this.bannerTimer = 0;
 
-    this.towerBuilder.ensureGeneratedUpTo(startY + 34, startY - 22);
-    this.platformManager.ensureGeneratedUpTo(startY + 34, getBiomeForHeight);
-    this.collectibleManager.ensureGeneratedUpTo(
-      startY + 34,
-      this.platformManager.platforms,
-      this.gameMode,
-      this.isDebugRun,
-      this.maxLives
-    );
-    this.syncPlayerMesh();
+    this.syncPlayerMesh(0.016);
     this.updateCamera(0.016, true);
-    this.applyBiomeVisuals(startY);
+    this.applyBiomeVisuals(Math.max(0, Math.floor(startY)), 1);
     this.updateRecordLine();
     this.updateHUD();
+    return true;
   }
 
   updateRecordLine() {
@@ -606,6 +662,33 @@ export class Game {
     this.platformManager.setDebugShowRefugeZone(enabled);
   }
 
+  debugSimulateDeathAboveCheckpoint(offsetMeters = 30) {
+    if (this.state !== 'playing') {
+      this.start();
+    }
+    this.isDebugRun = true;
+    if (!this.lastCheckpoint) {
+      this.lastCheckpoint = { s: 3.0, y: 50.2 };
+    }
+    if (getCoins() < CHECKPOINT_COST) {
+      addCoins(CHECKPOINT_COST);
+    }
+    this.checkpointUsed = false;
+    const targetY = this.lastCheckpoint.y + offsetMeters;
+    const cullY = targetY - 22;
+    this.towerBuilder.ensureGeneratedUpTo(targetY + 36, cullY);
+    this.platformManager.ensureGeneratedUpTo(targetY + 36, getBiomeForHeight);
+    this.platformManager.update(0.016, this.elapsed, cullY, this.player);
+    this.player.y = targetY;
+    this.player.prevY = targetY;
+    this.renderPlayerY = targetY;
+    if (targetY > this.maxHeight) this.maxHeight = targetY;
+    this.cameraY = targetY + 1.2;
+    this.cameraMaxY = targetY + 1.2;
+    this.updateCamera(0.016, true);
+    this.gameOver('TEST', `Morte simulata +${offsetMeters} m sopra checkpoint`);
+  }
+
   clearInputs() {
     this.input.left = false;
     this.input.right = false;
@@ -730,105 +813,21 @@ export class Game {
 
   acceptCheckpointContinue() {
     if (this.state !== 'checkpoint_offer' || !this.lastCheckpoint) return;
-    if (!spendCoins(CHECKPOINT_COST)) return;
-    this.checkpointUsed = true;
-    this.chiudiTuttiGliOverlay();
-    this.lives = Math.min(this.maxLives, 2);
-    this.combo = 0;
-    this.lastComboPlatId = null;
-    this.lastComboPlatY = this.lastCheckpoint.y;
-
-    // Azzera stato razzo al continua checkpoint
-    if (this.rocketTarget) {
-      this.platformManager.clearLandingPadRing(this.rocketTarget);
-      this.rocketTarget = null;
-    }
-    this.player.rocketProtected = false;
-    this.powerups.rocket = 0;
+    if (getCoins() < CHECKPOINT_COST) return;
 
     const cpS = this.lastCheckpoint.s;
     const cpTopY = this.lastCheckpoint.y;
-    const existingPlat = this.platformManager.platforms.find(
-      (pl) =>
-        !pl.broken &&
-        Math.abs(pl.y + pl.topOffset - cpTopY) < 0.6 &&
-        Math.abs(shortestSDiff(pl.s, cpS)) <= pl.halfWidth + 0.4
-    );
-    let targetS = cpS;
-    let targetTopY = cpTopY;
-    if (!existingPlat) {
-      const width = 3.6;
-      const halfWidth = width * 0.5;
-      const baseSpawnY = Math.max(0, cpTopY - 0.2);
-      const sOffsets = [0, 1.2, -1.2, 2.4, -2.4];
-      let spawnS = this.platformManager.clampInsideFace(cpS, halfWidth);
-      let spawnY = baseSpawnY;
-      let foundSpace = false;
+    const baseY = Math.max(0, cpTopY - 0.2);
 
-      // Prova prima spostamenti in s
-      for (const off of sOffsets) {
-        const candS = this.platformManager.clampInsideFace(wrapS(cpS + off), halfWidth);
-        if (this.platformManager.spazioLibero(candS, spawnY, halfWidth)) {
-          spawnS = candS;
-          foundSpace = true;
-          break;
-        }
-      }
-
-      // Se ancora occupato, rimuovi piattaforme non di percorso che invadono la zona
-      if (!foundSpace) {
-        const plats = this.platformManager.platforms;
-        for (let i = plats.length - 1; i >= 0; i--) {
-          const pl = plats[i];
-          if (!pl.isMainPath && !pl.isStarter && Math.abs(pl.y - spawnY) < 1.65) {
-            this.scene.remove(pl.group);
-            this.platformManager.disposeGroup(pl.group);
-            plats.splice(i, 1);
-          }
-        }
-        if (!this.platformManager.spazioLibero(spawnS, spawnY, halfWidth)) {
-          let tries = 0;
-          while (!this.platformManager.spazioLibero(spawnS, spawnY, halfWidth) && tries < 6) {
-            spawnY += 0.4;
-            tries++;
-          }
-        }
-      }
-
-      const spawned = this.platformManager.spawnPlatform({
-        s: spawnS,
-        y: spawnY,
-        width,
-        type: 'balcony',
-        isRest: true,
-      });
-      targetS = spawned.s;
-      targetTopY = spawned.y + spawned.topOffset;
-    } else {
-      targetS = existingPlat.s;
-      targetTopY = existingPlat.y + existingPlat.topOffset;
+    const ok = this.ricostruisciMondoDa(baseY, { preserveRun: true, cpS });
+    if (!ok) {
+      this.declineCheckpointContinue();
+      return;
     }
-    this.player.s = targetS;
-    this.player.y = targetTopY + 0.05;
-    this.player.prevS = targetS;
-    this.player.prevY = this.player.y;
-    this.renderPlayerS = targetS;
-    this.renderPlayerY = this.player.y;
-    this.player.vs = 0;
-    this.player.vy = 0;
-    this.player.grounded = false;
-    this.player.invulnTimer = 2.0;
-    this.cameraY = this.player.y + 1.2;
-    this.cameraMaxY = this.player.y + 1.2;
-    this.cameraAngVel = 0;
-    this.cameraYVel = 0;
-    this.smoothVs = 0;
-    this.lavaY = this.player.y - 14;
-    if (this.lavaMesh) this.lavaMesh.position.y = this.lavaY;
+
+    if (!spendCoins(CHECKPOINT_COST)) return;
     this.state = 'playing';
     this.collectibleManager.setFlagsVisible(true);
-    this.syncPlayerMesh(0.016);
-    this.updateCamera(0.016, true);
     this.updateHUD();
     sound.checkpointContinue();
   }

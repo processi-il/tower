@@ -176,9 +176,28 @@ for (let seed = 1; seed <= NUM_TORRI; seed++) {
   }
 }
 
-console.log(`Torri verificate: ${NUM_TORRI} normali (+50 jumpAssist, +50 principiante, +${NUM_TORRI * 50} razzi), piattaforme totali: ${totalPlats}`);
+let primoSaltoIrraggiungibile = 0;
+let cpTorri = 0;
+for (let cpY = 50; cpY <= 550; cpY += 50) {
+  for (let k = 0; k < 5; k++) {
+    cpTorri++;
+    const cpS = wrapS(k * 5.1 + cpY * 0.13);
+    pm.reset(cpY, (cpY * 97 + k * 31) * 2654435761, false, { s: cpS, isRest: true });
+    pm.ensureGeneratedUpTo(cpY + 50, getBiomeForHeight);
+    checkPlats(pm.platforms);
+    const biome = getBiomeForHeight(cpY);
+    const gravBoost = biome.gravityScale < 1 ? 1 / Math.sqrt(biome.gravityScale) : 1;
+    const nextP = pm.platforms.find((p) => !p.broken && p.y > cpY + 0.5);
+    if (!nextP || nextP.y - cpY > 2.95 * gravBoost) {
+      primoSaltoIrraggiungibile++;
+    }
+  }
+}
+
+console.log(`Torri verificate: ${NUM_TORRI} normali (+50 jumpAssist, +50 principiante, +${cpTorri} da checkpoint 50..550m, +${NUM_TORRI * 50} razzi), piattaforme totali: ${totalPlats}`);
 console.log(`- Mobile che attraversa un'altra (|Δy| < 0.5): ${mobileAttraversa}`);
 console.log(`- Ferma fuori spigolo: ${fuoriSpigolo} (di cui riposo/rifugio: ${fuoriSpigoloRest})`);
 console.log(`- Due ferme sovrapposte (|Δy| < 0.5): ${fermeSovrapposte}`);
 console.log(`- Impilate troppo vicine (0.5 <= |Δy| < 1.6): ${impilateVicine}`);
 console.log(`- Elenco non ordinato per quota: ${nonOrdinate}`);
+console.log(`- Primo salto da checkpoint irraggiungibile: ${primoSaltoIrraggiungibile}`);

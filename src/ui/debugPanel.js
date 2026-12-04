@@ -29,6 +29,11 @@ export function initDebugPanel(game) {
       <button id="dbg-refuge-zone">🔲 Zona protetta: OFF</button>
     </div>
     <div class="dbg-actions">
+      <button data-cpdeath="10">💀 CP +10m</button>
+      <button data-cpdeath="30">💀 CP +30m</button>
+      <button data-cpdeath="45">💀 CP +45m</button>
+    </div>
+    <div class="dbg-actions">
       <button data-chest="legno">+Legno</button>
       <button data-chest="argento">+Arg</button>
       <button data-chest="oro">+Oro</button>
@@ -87,6 +92,14 @@ export function initDebugPanel(game) {
     showRefugeZone = !showRefugeZone;
     game.setDebugShowRefugeZone?.(showRefugeZone);
     refugeZoneBtn.textContent = showRefugeZone ? '🔲 Zona protetta: ON' : '🔲 Zona protetta: OFF';
+  });
+
+  panel.querySelectorAll('button[data-cpdeath]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.blur();
+      const offset = Number(btn.dataset.cpdeath || 30);
+      game.debugSimulateDeathAboveCheckpoint?.(offset);
+    });
   });
 
   panel.querySelectorAll('button[data-chest]').forEach((btn) => {

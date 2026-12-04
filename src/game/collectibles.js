@@ -130,7 +130,7 @@ export class CollectibleManager {
     this.flagsVisible = true;
   }
 
-  reset(startY = 0, seed = 12345) {
+  reset(startY = 0, seed = 12345, minNextCheckpointY = null) {
     for (let i = 0; i < COIN_POOL_SIZE; i++) {
       this.coins[i].active = false;
       this._dummy.position.set(0, -9999, 0);
@@ -152,7 +152,10 @@ export class CollectibleManager {
     this.rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
     this.nextCoinY = startY + 3.5;
     this.nextPowerupY = startY + 38 + this.rng() * 14;
-    this.nextCheckpointY = Math.max(50, Math.ceil((startY + 1) / 50) * 50);
+    this.nextCheckpointY =
+      minNextCheckpointY !== null
+        ? Math.max(50, minNextCheckpointY)
+        : Math.max(50, Math.ceil((startY + 1) / 50) * 50);
 
     // Baule raro sulla torre: ~1 partita su 6, mai prima dei 40 m
     this.towerChestSpawned = false;
