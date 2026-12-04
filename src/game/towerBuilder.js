@@ -155,9 +155,18 @@ export class TowerBuilder {
     return this.texCache[biome.id];
   }
 
+  disposeChunkGroup(group) {
+    group.traverse((obj) => {
+      if (obj.isInstancedMesh) {
+        obj.dispose();
+      }
+    });
+  }
+
   reset(startY = 0) {
     for (const c of this.chunks) {
       this.scene.remove(c.group);
+      this.disposeChunkGroup(c.group);
     }
     this.chunks = [];
     this.nextChunkIndex = Math.floor(startY / CHUNK_HEIGHT) - 1;
@@ -172,6 +181,7 @@ export class TowerBuilder {
     for (let i = this.chunks.length - 1; i >= 0; i--) {
       if (this.chunks[i].topY < cullBelowY) {
         this.scene.remove(this.chunks[i].group);
+        this.disposeChunkGroup(this.chunks[i].group);
         this.chunks.splice(i, 1);
       }
     }

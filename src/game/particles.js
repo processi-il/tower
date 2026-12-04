@@ -1,10 +1,18 @@
 import * as THREE from 'three';
-import { getPerimeterTransform, shortestSDiff } from './towerMath.js';
+import { getPerimeterTransform, getPerimeterTransformInto, shortestSDiff } from './towerMath.js';
 import { createRadialGlowTexture } from './pixelTextures.js';
 
 const POOL_SIZE = 120;
 const RING_POOL_SIZE = 10;
 const STREAK_POOL_SIZE = 16;
+const TRAIL_RAINBOW_COLS = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6, 0xa855f7];
+const LANDING_PALETTES = {
+  perfect: [0xfde047, 0xfef08a, 0x38bdf8],
+  stars: [0xfbbf24, 0xf472b6, 0xa78bfa],
+  fire: [0xf97316, 0xef4444, 0xfde047],
+  ice: [0xbae6fd, 0x7dd3fc, 0xffffff],
+  dust: [0xe2e8f0, 0xcbd5e1],
+};
 
 export class ParticleManager {
   constructor(scene) {
@@ -26,6 +34,7 @@ export class ParticleManager {
     this.particles = [];
     this._dummy = new THREE.Object3D();
     this._color = new THREE.Color();
+    this._tmpTr = {};
     for (let i = 0; i < POOL_SIZE; i++) {
       this.particles.push({
         active: false,
@@ -40,6 +49,7 @@ export class ParticleManager {
         maxLife: 0.3,
         scale: 1,
         rotSpeed: 0,
+        rotY: 0,
       });
       this._dummy.position.set(0, -9999, 0);
       this._dummy.scale.setScalar(0.0001);
@@ -136,6 +146,7 @@ export class ParticleManager {
     p.maxLife = maxLife;
     p.scale = scale;
     p.rotSpeed = (Math.random() - 0.5) * 10;
+    p.rotY = 0;
     this._color.setHex(colorHex);
     this.instanced.setColorAt(this.nextIdx === 0 ? POOL_SIZE - 1 : this.nextIdx - 1, this._color);
     if (this.instanced.instanceColor) {
@@ -150,18 +161,9 @@ export class ParticleManager {
   }
 
   spawnLandingDust(s, y, style = 'dust') {
-    const tr = getPerimeterTransform(s, 0.78);
+    const tr = getPerimeterTransformInto(s, 0.78, this._tmpTr);
     const count = this._countScale(style === 'perfect' ? 10 : 6);
-    const palette =
-      style === 'perfect'
-        ? [0xfde047, 0xfef08a, 0x38bdf8]
-        : style === 'stars'
-          ? [0xfbbf24, 0xf472b6, 0xa78bfa]
-          : style === 'fire'
-            ? [0xf97316, 0xef4444, 0xfde047]
-            : style === 'ice'
-              ? [0xbae6fd, 0x7dd3fc, 0xffffff]
-              : [0xe2e8f0, 0xcbd5e1];
+    const palette = LANDING_PALETTES[style] || LANDING_PALETTES.dust;
 
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + Math.random() * 0.5;
@@ -258,11 +260,10 @@ export class ParticleManager {
 
   spawnTrailTick(s, y, trailId) {
     if (trailId === 'none') return;
-    const tr = getPerimeterTransform(s, 0.78);
+    const tr = getPerimeterTransformInto(s, 0.78, this._tmpTr);
     let col = 0x38bdf8;
     if (trailId === 'rainbow') {
-      const cols = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6, 0xa855f7];
-      col = cols[Math.floor(Math.random() * cols.length)];
+      col = TRAIL_RAINBOW_COLS[Math.floor(Math.random() * TRAIL_RAINBOW_COLS.length)];
     } else if (trailId === 'sparks') {
       col = Math.random() < 0.5 ? 0xfde047 : 0xf97316;
     } else if (trailId === 'smoke') {
@@ -301,7 +302,7 @@ export class ParticleManager {
       }
     }
     if (bestTop > -Infinity) {
-      const tr = getPerimeterTransform(playerS, 0.78);
+      const tr = getPerimeterTransformInto(playerS, 0.78, this._tmpTr);
       const dy = Math.max(0, playerY - bestTop);
       const t = Math.max(0, 1 - dy / 9.0);
       this.groundShadow.position.set(tr.x, bestTop + 0.02, tr.z);
@@ -332,9 +333,10 @@ export class ParticleManager {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
+      p.rotY += p.rotSpeed * dt;
       const ratio = p.life / p.maxLife;
       this._dummy.position.set(p.x, p.y, p.z);
-      this._dummy.rotation.y += p.rotSpeed * dt;
+      this._dummy.rotation.y = p.rotY;
       this._dummy.scale.setScalar(Math.max(0.01, p.scale * ratio));
       this._dummy.updateMatrix();
       this.instanced.setMatrixAt(i, this._dummy.matrix);

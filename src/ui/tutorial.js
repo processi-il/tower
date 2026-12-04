@@ -19,6 +19,7 @@ export class TutorialOverlay {
     this.startS = null;
     this.maxDistMoved = 0;
     this.waitingCorner = false;
+    this.step1Shown = false;
   }
 
   maybeStart(force = false) {
@@ -29,6 +30,7 @@ export class TutorialOverlay {
     this.startS = null;
     this.maxDistMoved = 0;
     this.waitingCorner = false;
+    this.step1Shown = false;
     this.render();
     this.el?.classList.remove('hidden');
   }
@@ -62,8 +64,11 @@ export class TutorialOverlay {
       }
     } else if (this.step === 1) {
       if (landings >= 2 && !this.waitingCorner) {
-        this.render();
-        this.el?.classList.remove('hidden');
+        if (!this.step1Shown) {
+          this.step1Shown = true;
+          this.render();
+          this.el?.classList.remove('hidden');
+        }
         if (this.timer >= 2.2) {
           this.step = 2;
           this.timer = 0;

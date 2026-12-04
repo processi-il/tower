@@ -82,8 +82,8 @@
         </div>
 
         <!-- Indicatori bordo schermo -->
-        <div id="wind-badge" class="edge-wind-badge hidden" role="alert"></div>
-        <div id="hazard-edge-badge" class="edge-hazard-badge hidden" role="alert"></div>
+        <div id="wind-badge" class="edge-wind-badge hidden" aria-live="polite"><span class="edge-arrow" aria-hidden="true"></span><span class="edge-label"></span></div>
+        <div id="hazard-edge-badge" class="edge-hazard-badge hidden" aria-live="polite"><span class="edge-arrow" aria-hidden="true"></span><span class="edge-label"></span></div>
 
         <!-- Combo fluttuante vicino al personaggio -->
         <div id="combo-callout" class="combo-callout hidden"></div>
@@ -239,12 +239,7 @@
             <h2 id="checkpoint-title">CONTINUA DA 50 m?</h2>
             <p class="checkpoint-desc">Riprendi con 2 vite.</p>
             <div class="checkpoint-ring-wrap">
-              <svg class="cp-ring" viewBox="0 0 80 80" aria-hidden="true">
-                <circle class="cp-ring-bg" cx="40" cy="40" r="34" />
-                <circle id="checkpoint-ring-fill" class="cp-ring-fill" cx="40" cy="40" r="34" />
-              </svg>
               <button id="checkpoint-pay-btn" class="cp-center-btn" aria-label="Continua per 100 monete">
-                <span id="checkpoint-countdown"></span>
                 <small id="checkpoint-cost-label">100</small>
               </button>
             </div>

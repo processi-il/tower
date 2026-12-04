@@ -43,7 +43,6 @@ function defaultSaveData() {
       colorblindMode: false,
       visualSoundCues: false,
       hudSize: 'normal', // 'normal' | 'large'
-      leftHanded: false,
       graphicsQuality: estimateDefaultQuality(), // 'low' | 'medium' | 'high'
       autoDowngraded: false,
       tutorialDone: false,
@@ -216,11 +215,15 @@ class SaveManager {
   load() {
     const base = defaultSaveData();
     let needsPersist = false;
+    let parsedVibrationOff = false;
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         const prevVersion = parsed?.version || 1;
+        if (parsed?.settings?.vibrationLevel === undefined && parsed?.settings?.vibration === false) {
+          parsedVibrationOff = true;
+        }
         mergeDeep(base, parsed);
         if (prevVersion < SCHEMA_VERSION) {
           migrateV2ToV3(base, parsed);
@@ -242,8 +245,12 @@ class SaveManager {
       base.chests.slots = fixed;
     }
     base.version = SCHEMA_VERSION;
-    if (base.settings.vibration === false && !base.settings.vibrationLevel) {
+    if (parsedVibrationOff || (base.settings.vibration === false && !base.settings.vibrationLevel)) {
       base.settings.vibrationLevel = 'off';
+    }
+    if ('leftHanded' in base.settings) {
+      delete base.settings.leftHanded;
+      needsPersist = true;
     }
     if (needsPersist) {
       this.saveRaw(base);

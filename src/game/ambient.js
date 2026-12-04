@@ -1,6 +1,17 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+const ENV_COLORS = {
+  balconies: 0xfda4af,
+  awnings: 0xfde047,
+  industrial: 0xfb923c,
+  neon: 0x38bdf8,
+  stratosphere: 0xe0e7ff,
+  storm: 0x93c5fd,
+  volcano: 0xf97316,
+  garden: 0x86efac,
+};
+
 export class AmbientManager {
   constructor(scene) {
     this.scene = scene;
@@ -75,6 +86,20 @@ export class AmbientManager {
     this.streakGeo = new THREE.BoxGeometry(1.4, 0.04, 0.04);
     this.streakMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.5 });
     this._tmpOrbColor = new THREE.Color();
+    this.windStreakPool = [];
+    for (let i = 0; i < 14; i++) {
+      const mesh = new THREE.Mesh(this.streakGeo, this.streakMat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.windStreakPool.push({
+        mesh,
+        active: false,
+        angle: 0,
+        radius: 6,
+        y: 0,
+        life: 0,
+      });
+    }
 
     // E3: Cielo a gradiente su sfera (1 draw call)
     this.skyUniforms = {
@@ -203,10 +228,10 @@ export class AmbientManager {
       this.scene.remove(item.group);
     }
     this.items = [];
-    for (const streak of this.windStreaks) {
-      this.scene.remove(streak.mesh);
+    for (const st of this.windStreakPool) {
+      st.active = false;
+      st.mesh.visible = false;
     }
-    this.windStreaks = [];
     this.spawnTimer = 0;
 
     const initialClouds = this.quality === 'low' ? 2 : this.quality === 'medium' ? 4 : 6;
@@ -316,17 +341,7 @@ export class AmbientManager {
     const showEnv = this.quality !== 'low';
     this.envInstanced.visible = showEnv;
     if (showEnv) {
-      const envColors = {
-        balconies: 0xfda4af,
-        awnings: 0xfde047,
-        industrial: 0xfb923c,
-        neon: 0x38bdf8,
-        stratosphere: 0xe0e7ff,
-        storm: 0x93c5fd,
-        volcano: 0xf97316,
-        garden: 0x86efac,
-      };
-      this.envMat.color.setHex(envColors[currentBiomeId] || 0xffffff);
+      this.envMat.color.setHex(ENV_COLORS[currentBiomeId] || 0xffffff);
       const isRain = currentBiomeId === 'neon' || currentBiomeId === 'storm';
       const fallMult = isRain ? 3.2 : 1.0;
       for (let i = 0; i < this.envCount; i++) {
@@ -371,27 +386,31 @@ export class AmbientManager {
     );
     this.celestialMat.color.lerp(this._tmpOrbColor, Math.min(1, dt * 2));
 
-    // Wind streaks when gusting (materiale condiviso, zero allocazioni)
-    if (windDir !== 0 && this.windStreaks.length < 14 && Math.random() < 0.45) {
-      const mesh = new THREE.Mesh(this.streakGeo, this.streakMat);
-      this.scene.add(mesh);
-      this.windStreaks.push({
-        mesh,
-        angle: Math.random() * Math.PI * 2,
-        radius: 5.5 + Math.random() * 3.5,
-        y: cameraY + (Math.random() - 0.5) * 14,
-        life: 0.9,
-      });
+    // Wind streaks when gusting (pool fisso di 14 striature, zero allocazioni)
+    if (windDir !== 0 && Math.random() < 0.45) {
+      for (let i = 0; i < this.windStreakPool.length; i++) {
+        const st = this.windStreakPool[i];
+        if (!st.active) {
+          st.active = true;
+          st.angle = Math.random() * Math.PI * 2;
+          st.radius = 5.5 + Math.random() * 3.5;
+          st.y = cameraY + (Math.random() - 0.5) * 14;
+          st.life = 0.9;
+          st.mesh.visible = true;
+          break;
+        }
+      }
     }
-    for (let i = this.windStreaks.length - 1; i >= 0; i--) {
-      const st = this.windStreaks[i];
+    for (let i = 0; i < this.windStreakPool.length; i++) {
+      const st = this.windStreakPool[i];
+      if (!st.active) continue;
       st.life -= dt;
       st.angle += (windDir || 1) * dt * 2.8;
       st.mesh.position.set(Math.sin(st.angle) * st.radius, st.y, Math.cos(st.angle) * st.radius);
       st.mesh.rotation.y = st.angle;
       if (st.life <= 0) {
-        this.scene.remove(st.mesh);
-        this.windStreaks.splice(i, 1);
+        st.active = false;
+        st.mesh.visible = false;
       }
     }
 

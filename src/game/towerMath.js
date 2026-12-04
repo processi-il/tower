@@ -24,7 +24,7 @@ const FACE_NORMALS = [
  * for a given perimeter coordinate `s` and radial distance `offset` from the wall.
  * Smoothly blends the outward normal near corners so turning feels fluid.
  */
-export function getPerimeterTransform(s, offset = 0.75) {
+export function getPerimeterTransformInto(s, offset = 0.75, out = {}) {
   const ws = wrapS(s);
   const face = Math.floor(ws / FACE_WIDTH);
   const local = ws - face * FACE_WIDTH; // 0..6
@@ -71,9 +71,16 @@ export function getPerimeterTransform(s, offset = 0.75) {
   nx /= len;
   nz /= len;
 
-  const x = wx + nx * offset;
-  const z = wz + nz * offset;
-  const angle = Math.atan2(nx, nz);
+  out.x = wx + nx * offset;
+  out.z = wz + nz * offset;
+  out.nx = nx;
+  out.nz = nz;
+  out.angle = Math.atan2(nx, nz);
+  out.face = face;
+  out.u = u;
+  return out;
+}
 
-  return { x, z, nx, nz, angle, face, u };
+export function getPerimeterTransform(s, offset = 0.75) {
+  return getPerimeterTransformInto(s, offset, {});
 }

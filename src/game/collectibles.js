@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
+import { getPerimeterTransform, getPerimeterTransformInto, shortestSDiff, wrapS } from './towerMath.js';
 import { getUpgradeLevel } from './economy.js';
 import { createVoxelChest } from './chestModel.js';
 import { createRadialGlowTexture } from './pixelTextures.js';
@@ -37,6 +37,8 @@ export class CollectibleManager {
     this.nextCheckpointY = 50;
 
     this._dummy = new THREE.Object3D();
+    this._tmpTr = {};
+    this.powerGlowMats = {};
     this._collectedResult = {
       coins: 0,
       powerups: [],
@@ -204,15 +206,17 @@ export class CollectibleManager {
     const core = new THREE.Mesh(this.powerGeo, this.powerMats[type]);
     const ring = new THREE.Mesh(this.powerRingGeo, this.powerMats[type]);
     ring.rotation.x = Math.PI / 2;
-    const glowMat = new THREE.SpriteMaterial({
-      map: this.glowTex,
-      color: POWERUP_INFO[type].color,
-      blending: THREE.AdditiveBlending,
-      transparent: true,
-      opacity: 0.75,
-      depthWrite: false,
-    });
-    const glow = new THREE.Sprite(glowMat);
+    if (!this.powerGlowMats[type]) {
+      this.powerGlowMats[type] = new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: POWERUP_INFO[type].color,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false,
+      });
+    }
+    const glow = new THREE.Sprite(this.powerGlowMats[type]);
     glow.scale.setScalar(1.35);
     group.add(core, ring, glow);
 
@@ -293,7 +297,7 @@ export class CollectibleManager {
     });
   }
 
-  ensureGeneratedUpTo(targetY, platforms, mode = 'normal', isDebugRun = false, maxLives = 3) {
+  ensureGeneratedUpTo(targetY, platforms, mode = 'standard', isDebugRun = false, maxLives = 3) {
     // Genera monete lungo il percorso principale
     while (this.nextCoinY < targetY) {
       const candidate = platforms.find(
@@ -445,7 +449,7 @@ export class CollectibleManager {
         continue;
       }
 
-      const tr = getPerimeterTransform(c.s, 0.78);
+      const tr = getPerimeterTransformInto(c.s, 0.78, this._tmpTr);
       this._dummy.position.set(tr.x, c.y + bob, tr.z);
       this._dummy.rotation.set(0, c.rotY, 0);
       this._dummy.scale.setScalar(1);
@@ -467,7 +471,7 @@ export class CollectibleManager {
 
       it.mesh.rotation.y += dt * 2.2;
       const bob = Math.sin(time * 4 + it.phase) * 0.12;
-      const tr = getPerimeterTransform(it.s, 0.85);
+      const tr = getPerimeterTransformInto(it.s, 0.85, this._tmpTr);
       it.mesh.position.set(tr.x, it.y + bob, tr.z);
 
       const ds = Math.abs(shortestSDiff(player.s, it.s));
@@ -502,7 +506,7 @@ export class CollectibleManager {
       } else {
         tc.mesh.rotation.y += dt * 1.8;
         const bob = Math.sin(time * 3.5) * 0.14;
-        const tr = getPerimeterTransform(tc.s, 0.85);
+        const tr = getPerimeterTransformInto(tc.s, 0.85, this._tmpTr);
         tc.mesh.position.set(tr.x, tc.y + bob, tr.z);
         if (!tc.announced && tc.y < player.y + 8.5) {
           tc.announced = true;

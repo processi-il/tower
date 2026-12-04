@@ -303,6 +303,7 @@ export class ModalManager {
           this.game.vibrate?.(18);
           this.game.refreshPlayerSkin();
           this.renderWardrobe('skins');
+          this.bodyEl.querySelector('#hero-skin-action')?.focus({ preventScroll: true });
         }
       });
     } else {
@@ -310,7 +311,11 @@ export class ModalManager {
     }
 
     this.bodyEl.querySelectorAll('.tab-chip').forEach((btn) => {
-      btn.addEventListener('click', () => this.renderWardrobe(btn.dataset.tab));
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.tab;
+        this.renderWardrobe(nextTab);
+        this.bodyEl.querySelector(`.tab-chip[data-tab="${nextTab}"]`)?.focus({ preventScroll: true });
+      });
     });
 
     const grid = this.bodyEl.querySelector('#wardrobe-grid');
@@ -345,8 +350,10 @@ export class ModalManager {
       }).join('');
       grid.querySelectorAll('.skin-card').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.selectedSkinId = btn.dataset.id;
+          const id = btn.dataset.id;
+          this.selectedSkinId = id;
           this.renderWardrobe('skins');
+          this.bodyEl.querySelector(`.skin-card[data-id="${id}"]`)?.focus({ preventScroll: true });
         });
       });
     } else if (tab === 'trails') {
@@ -590,11 +597,11 @@ export class ModalManager {
     this.bodyEl.innerHTML = `
       <div class="settings-group-title">Controlli</div>
       <div class="settings-row">
-        <span>Sensibilità</span>
-        <div class="seg-group" id="seg-sens">
-          <button class="seg-btn ${s.dragSensitivity === 'low' ? 'active' : ''}" data-val="low">Bassa</button>
-          <button class="seg-btn ${s.dragSensitivity === 'medium' ? 'active' : ''}" data-val="medium">Media</button>
-          <button class="seg-btn ${s.dragSensitivity === 'high' ? 'active' : ''}" data-val="high">Alta</button>
+        <span id="lbl-sens">Sensibilità</span>
+        <div class="seg-group" id="seg-sens" role="group" aria-labelledby="lbl-sens">
+          <button class="seg-btn ${s.dragSensitivity === 'low' ? 'active' : ''}" data-val="low" aria-pressed="${s.dragSensitivity === 'low'}">Bassa</button>
+          <button class="seg-btn ${s.dragSensitivity === 'medium' ? 'active' : ''}" data-val="medium" aria-pressed="${s.dragSensitivity === 'medium'}">Media</button>
+          <button class="seg-btn ${s.dragSensitivity === 'high' ? 'active' : ''}" data-val="high" aria-pressed="${s.dragSensitivity === 'high'}">Alta</button>
         </div>
       </div>
       <div class="settings-row">
@@ -691,20 +698,26 @@ export class ModalManager {
 
     this.bodyEl.querySelectorAll('#seg-sens .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.game.setDragSensitivity(btn.dataset.val);
+        const val = btn.dataset.val;
+        this.game.setDragSensitivity(val);
         this.renderSettings();
+        this.bodyEl.querySelector(`#seg-sens .seg-btn[data-val="${val}"]`)?.focus({ preventScroll: true });
       });
     });
     this.bodyEl.querySelectorAll('#seg-corner .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.game.setCornerKickMode(btn.dataset.val);
+        const val = btn.dataset.val;
+        this.game.setCornerKickMode(val);
         this.renderSettings();
+        this.bodyEl.querySelector(`#seg-corner .seg-btn[data-val="${val}"]`)?.focus({ preventScroll: true });
       });
     });
     this.bodyEl.querySelectorAll('#seg-qual .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.game.setGraphicsQuality(btn.dataset.val);
+        const val = btn.dataset.val;
+        this.game.setGraphicsQuality(val);
         this.renderSettings();
+        this.bodyEl.querySelector(`#seg-qual .seg-btn[data-val="${val}"]`)?.focus({ preventScroll: true });
       });
     });
 

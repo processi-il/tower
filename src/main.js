@@ -89,8 +89,6 @@ const ui = {
   shareBtn: document.getElementById('share-btn'),
   checkpointOverlay: document.getElementById('checkpoint-overlay'),
   checkpointTitle: document.getElementById('checkpoint-title'),
-  checkpointCountdown: document.getElementById('checkpoint-countdown'),
-  checkpointRingFill: document.getElementById('checkpoint-ring-fill'),
   checkpointCostLabel: document.getElementById('checkpoint-cost-label'),
   checkpointPayBtn: document.getElementById('checkpoint-pay-btn'),
   checkpointAdBtn: document.getElementById('checkpoint-ad-btn'),
@@ -531,17 +529,24 @@ game.onRunFinished = (summary) => {
     });
   }
 
-  if (summary.abandoned) return;
-
   if (summary.gameMode === 'daily') {
     const dc = saveManager.data.dailyChallenge;
-    if (!dc.officialPlayed) {
+    if (!dc.officialPlayed && (!summary.abandoned || (summary.runElapsed || 0) >= 5)) {
       dc.officialPlayed = true;
-      if (summary.meters > dc.bestMetersToday) dc.bestMetersToday = summary.meters;
-      if (summary.score > dc.bestScoreToday) dc.bestScoreToday = summary.score;
+      if (!summary.abandoned) {
+        if (summary.meters > dc.bestMetersToday) dc.bestMetersToday = summary.meters;
+        if (summary.score > dc.bestScoreToday) dc.bestScoreToday = summary.score;
+      }
       saveManager.save();
     }
   }
+
+  if (pendingQualityApply) {
+    game.setGraphicsQuality(pendingQualityApply);
+    pendingQualityApply = null;
+  }
+
+  if (summary.abandoned) return;
 
   // Progresso baule in sblocco a fine partita
   if (ui.finalChestBox) {
@@ -624,21 +629,28 @@ let highFpsTimer = 0;
 let fpsFrames = 0;
 let fpsClock = performance.now();
 let downgradedThisRun = false;
+let pendingQualityApply = null;
 let pendingQualityNotice = null;
 let pendingQualityUpgrade = false;
 let upgradeProposedThisSession = false;
+const tutorialTickState = {
+  moved: false,
+  s: 0,
+  landings: 0,
+  vy: 0,
+  nearCorner: false,
+};
 
 game.onFrameTick = (now, dt) => {
   debugPanel?.tick(now);
 
   if (game.state === 'playing' && !document.hidden) {
-    tutorial.update(dt, {
-      moved: Math.abs(game.player.vs) > 0.5,
-      s: game.player.s,
-      landings: game.totalLandings,
-      vy: game.player.vy,
-      nearCorner: game.isNearCorner(game.player.s),
-    });
+    tutorialTickState.moved = Math.abs(game.player.vs) > 0.5;
+    tutorialTickState.s = game.player.s;
+    tutorialTickState.landings = game.totalLandings;
+    tutorialTickState.vy = game.player.vy;
+    tutorialTickState.nearCorner = game.isNearCorner(game.player.s);
+    tutorial.update(dt, tutorialTickState);
 
     // Ignora i primi 8 secondi di partita
     if (game.runElapsed < 8) {
@@ -663,13 +675,15 @@ game.onFrameTick = (now, dt) => {
           const nextQ = q === 'high' ? 'medium' : 'low';
           downgradedThisRun = true;
           lowFpsTimer = 0;
-          game.setGraphicsQuality(nextQ);
-          pendingQualityNotice = `⚡ Qualità portata a ${nextQ === 'medium' ? 'Media' : 'Bassa'} per fluidità`;
+          saveManager.data.settings.graphicsQuality = nextQ;
+          saveManager.save();
+          pendingQualityApply = nextQ;
+          pendingQualityNotice = `Qualità portata a ${nextQ === 'medium' ? 'Media' : 'Bassa'} per fluidità`;
         }
       } else {
         lowFpsTimer = 0;
         if (
-          game.elapsed >= 60 &&
+          game.runElapsed >= 60 &&
           fps >= 58 &&
           q !== 'high' &&
           !upgradeProposedThisSession &&

@@ -67,8 +67,9 @@ export async function shareRunResult({ meters, score, biomeName, skinName, isDai
       await navigator.share({ title: 'Tower Climb', text, url: shareUrl });
       return 'shared';
     }
-  } catch {
-    // Utente ha annullato o share non disponibile -> fallback download
+  } catch (err) {
+    if (err?.name === 'AbortError') return 'cancelled';
+    // share non disponibile -> fallback download
   }
 
   // Fallback: scarica PNG + copia testo

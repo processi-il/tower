@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getPerimeterTransform, shortestSDiff, wrapS } from './towerMath.js';
+import { getPerimeterTransform, getPerimeterTransformInto, shortestSDiff, wrapS } from './towerMath.js';
 import { sound } from './audio.js';
 import { mulberry32 } from './chests.js';
 import { isReducedFlashes, isReducedMotion } from './save.js';
@@ -18,6 +18,7 @@ export class HazardManager {
     // Risorse condivise in cache
     this.geoCache = {};
     this.matCache = {};
+    this._tmpTr = {};
     this.warnRingGeo = new THREE.RingGeometry(0.28, 0.44, 16);
     this.barGeo = new THREE.BoxGeometry(1.35, 0.16, 0.16);
     this.capGeo = new THREE.BoxGeometry(0.12, 0.26, 0.26);
@@ -54,7 +55,7 @@ export class HazardManager {
     }
   }
 
-  reset(seed = 12345) {
+  reset(seed = 12345, startY = 0) {
     for (const h of this.hazards) {
       this.disposeHazard(h);
     }
@@ -65,7 +66,7 @@ export class HazardManager {
     this.windWarn = 0;
     this.windActive = 0;
     this.windDir = 1;
-    this.nextGiantY = 100;
+    this.nextGiantY = Math.ceil((startY + 1) / 100) * 100;
   }
 
   spawnGiantObstacle(y, platforms = []) {
@@ -99,17 +100,17 @@ export class HazardManager {
     group.add(beacon);
 
     const s = this.rng() * 24;
-    const tr = getPerimeterTransform(s, 0.9);
+    const tr = getPerimeterTransformInto(s, 0.9, this._tmpTr);
     group.position.set(tr.x, safeY, tr.z);
     group.rotation.y = tr.angle;
     this.scene.add(group);
-    sound.hazardWarn();
 
     this.hazards.push({
       kind: 'giant',
       group,
       barMat: beamMat,
-      warnTime: 1.5,
+      warnState: 'waiting',
+      warnTime: 0,
       s,
       y: safeY,
       speed: (this.rng() < 0.5 ? 1 : -1) * 3.4,
@@ -275,8 +276,10 @@ export class HazardManager {
       this.windActive = 0;
       this.windWarn = 0;
       for (let i = this.hazards.length - 1; i >= 0; i--) {
-        this.disposeHazard(this.hazards[i]);
-        this.hazards.splice(i, 1);
+        if (this.hazards[i].y <= player.y + 20) {
+          this.disposeHazard(this.hazards[i]);
+          this.hazards.splice(i, 1);
+        }
       }
       return null;
     }
@@ -333,6 +336,11 @@ export class HazardManager {
     let hitKind = null;
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
+      if (h.y < cameraY - 14) {
+        this.disposeHazard(h);
+        this.hazards.splice(i, 1);
+        continue;
+      }
 
       if (h.kind === 'falling') {
         if (h.warnTime > 0) {
@@ -343,7 +351,7 @@ export class HazardManager {
             const pulse = 1 + Math.sin(time * 14) * 0.14;
             h.warnRing.scale.set(pulse, pulse, 1);
           }
-          const tr = getPerimeterTransform(h.s, 0.85);
+          const tr = getPerimeterTransformInto(h.s, 0.85, this._tmpTr);
           h.warnRing.position.set(tr.x, cameraY + 5.0, tr.z);
           if (h.warnTime <= 0) {
             this.scene.remove(h.warnRing);
@@ -353,7 +361,7 @@ export class HazardManager {
           }
         } else {
           h.y += h.vy * dt;
-          const tr = getPerimeterTransform(h.s, 0.78);
+          const tr = getPerimeterTransformInto(h.s, 0.78, this._tmpTr);
           h.group.position.set(tr.x, h.y, tr.z);
           h.group.rotation.y = tr.angle + time * 1.8;
           h.group.rotation.x += dt * 1.5;
@@ -375,8 +383,14 @@ export class HazardManager {
 
           const ds = Math.abs(shortestSDiff(player.s, h.s));
           const dy = Math.abs(player.y + 0.45 - h.y);
-          if (ds < h.radius + 0.28 && dy < h.radius + 0.38 && !player.alRiparo) {
-            hitKind = 'falling';
+          if (ds < h.radius + 0.28 && dy < h.radius + 0.38) {
+            if (!player.alRiparo) {
+              hitKind = 'falling';
+            }
+            onShieldShatter?.(h.s, h.y);
+            this.disposeHazard(h);
+            this.hazards.splice(i, 1);
+            continue;
           }
         }
       } else if (h.kind === 'barricade') {
@@ -420,10 +434,18 @@ export class HazardManager {
         }
       } else if (h.kind === 'giant') {
         h.s = wrapS(h.s + h.speed * dt);
-        const tr = getPerimeterTransform(h.s, 0.9);
+        const tr = getPerimeterTransformInto(h.s, 0.9, this._tmpTr);
         h.group.position.set(tr.x, h.y, tr.z);
         h.group.rotation.y = tr.angle;
-        if (h.warnTime > 0) {
+        if (h.warnState === 'waiting') {
+          if (h.y - player.y < 8.5) {
+            h.warnState = 'warning';
+            h.warnTime = 1.5;
+            sound.hazardWarn();
+          }
+          continue;
+        }
+        if (h.warnState === 'warning') {
           h.warnTime = Math.max(0, h.warnTime - dt);
           if (isReducedFlashes()) {
             h.barMat.opacity = 0.6;
@@ -434,6 +456,7 @@ export class HazardManager {
             h.barMat.emissiveIntensity = flash ? 1.4 : 0.25;
           }
           if (h.warnTime <= 0) {
+            h.warnState = 'active';
             h.barMat.transparent = false;
             h.barMat.opacity = 1.0;
             h.barMat.emissiveIntensity = 0.45;
@@ -445,11 +468,6 @@ export class HazardManager {
         if (ds < h.halfWidth + 0.24 && dy < h.halfHeight + 0.34 && !player.alRiparo) {
           hitKind = 'giant';
         }
-      }
-
-      if (h.y < cameraY - 14) {
-        this.disposeHazard(h);
-        this.hazards.splice(i, 1);
       }
     }
 

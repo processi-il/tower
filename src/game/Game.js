@@ -281,7 +281,7 @@ export class Game {
     this.towerBuilder.reset(startY);
     this.platformManager.reset(startY, seed, this.isBeginnerRun);
     this.ambientManager.reset(startY);
-    this.hazardManager.reset(seed);
+    this.hazardManager.reset(seed, startY);
     this.collectibleManager.reset(startY, seed);
     this.collectibleManager.setFlagsVisible(this.state !== 'menu');
     this.lastBarricadeY = Math.max(45, startY + 10);
@@ -352,7 +352,19 @@ export class Game {
     if (this.ui.speedLines) this.ui.speedLines.style.opacity = '0';
     this.chiudiTuttiGliOverlay();
     if (this.ui.powerupBadge) this.ui.powerupBadge.classList.add('hidden');
+    if (this.ui.windBadge) this.ui.windBadge.classList.add('hidden');
+    if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
+    if (this.ui.refugeBadge) this.ui.refugeBadge.classList.add('hidden');
     if (this.ui.comboPill) this.ui.comboPill.classList.add('hidden');
+    this.hudCache.meters = -1;
+    this.hudCache.best = -1;
+    this.hudCache.lives = '';
+    this.hudCache.coins = -1;
+    this.hudCache.combo = -1;
+    this.hudCache.powerup = '';
+    this.hudCache.wind = '';
+    this.hudCache.hazard = '';
+    this.hudCache.alRiparo = false;
     if (this.playerMesh) this.playerMesh.visible = true;
     this.maxHeight = startY;
     this.cameraY = startY + 2.0;
@@ -373,7 +385,8 @@ export class Game {
       startY + 34,
       this.platformManager.platforms,
       this.gameMode,
-      this.isDebugRun
+      this.isDebugRun,
+      this.maxLives
     );
     this.syncPlayerMesh();
     this.updateCamera(0.016, true);
@@ -566,7 +579,8 @@ export class Game {
     this.clearInputs();
     sound.setMusicState({ playing: false });
     if (this.ui.checkpointTitle) {
-      this.ui.checkpointTitle.textContent = `CONTINUA DA ${Math.floor(this.lastCheckpoint.y)} m?`;
+      const cpMeters = Math.max(50, Math.round(this.lastCheckpoint.y / 50) * 50);
+      this.ui.checkpointTitle.textContent = `CONTINUA DA ${cpMeters} m?`;
     }
     if (this.ui.checkpointCountdown) {
       this.ui.checkpointCountdown.classList.add('hidden');
@@ -762,6 +776,7 @@ export class Game {
         gameSpeed: saveManager.data.settings.gameSpeed || 1,
         isDebugRun: this.isDebugRun,
         abandoned,
+        runElapsed: this.runElapsed,
         progressRes,
         chestProgress,
         awardedChests,
@@ -1901,7 +1916,8 @@ export class Game {
       if (picked.checkpoint) {
         this.lastCheckpoint = picked.checkpoint;
         sound.zoneUp();
-        this.onShowToast?.(`Checkpoint ${Math.floor(picked.checkpoint.y)} m!`, 1500);
+        const cpMeters = Math.max(50, Math.round(picked.checkpoint.y / 50) * 50);
+        this.onShowToast?.(`Checkpoint ${cpMeters} m!`, 1500);
       }
       if (picked.towerChestSpotted) {
         sound.powerup();
@@ -1999,9 +2015,8 @@ export class Game {
             this.onShowToast?.(`Vita persa! (${this.lives}/${this.maxLives})`, 1400);
           }
         }
-      } else {
-        this.checkOffScreenDeath();
       }
+      this.checkOffScreenDeath();
 
       const windText =
         this.hazardManager.windWarn > 0
@@ -2016,7 +2031,16 @@ export class Game {
       if (this.hudCache.wind !== windText) {
         this.hudCache.wind = windText;
         if (windText) {
-          this.ui.windBadge.textContent = windText;
+          const arrowEl = this.ui.windBadge.querySelector('.edge-arrow');
+          const labelEl = this.ui.windBadge.querySelector('.edge-label');
+          const arrow = this.hazardManager.windDir > 0 ? '→' : '←';
+          const label = this.hazardManager.windWarn > 0 ? 'VENTO IN ARRIVO' : 'VENTO';
+          if (arrowEl && labelEl) {
+            if (arrowEl.textContent !== arrow) arrowEl.textContent = arrow;
+            if (labelEl.textContent !== label) labelEl.textContent = label;
+          } else {
+            this.ui.windBadge.textContent = windText;
+          }
           this.ui.windBadge.classList.remove('hidden');
         } else {
           this.ui.windBadge.classList.add('hidden');
@@ -2032,16 +2056,22 @@ export class Game {
             break;
           }
         }
-        let hazText = '';
+        let hazArrow = '';
         if (activeWarn) {
           const diff = shortestSDiff(this.player.s, activeWarn.s);
-          const arrow = Math.abs(diff) < 0.6 ? '↓' : diff > 0 ? '→' : '←';
-          hazText = `${arrow} IN CADUTA ${arrow}`;
+          hazArrow = Math.abs(diff) < 0.6 ? '↓' : diff > 0 ? '→' : '←';
         }
-        if (this.hudCache.hazard !== hazText) {
-          this.hudCache.hazard = hazText;
-          if (hazText) {
-            this.ui.hazardEdgeBadge.textContent = hazText;
+        if (this.hudCache.hazard !== hazArrow) {
+          this.hudCache.hazard = hazArrow;
+          if (hazArrow) {
+            const arrowEl = this.ui.hazardEdgeBadge.querySelector('.edge-arrow');
+            const labelEl = this.ui.hazardEdgeBadge.querySelector('.edge-label');
+            if (arrowEl && labelEl) {
+              if (arrowEl.textContent !== hazArrow) arrowEl.textContent = hazArrow;
+              if (labelEl.textContent !== 'Oggetto in caduta') labelEl.textContent = 'Oggetto in caduta';
+            } else {
+              this.ui.hazardEdgeBadge.textContent = `${hazArrow} IN CADUTA`;
+            }
             this.ui.hazardEdgeBadge.classList.remove('hidden');
           } else {
             this.ui.hazardEdgeBadge.classList.add('hidden');
@@ -2071,8 +2101,11 @@ export class Game {
       }
       if (this.gardenTimer > 0) {
         this.gardenTimer = Math.max(0, this.gardenTimer - dt);
-        if (Math.random() < dt * 2.2) {
-          this.collectibleManager.spawnCoin(this.player.s + (Math.random() - 0.5) * 4, this.player.y + 4 + Math.random() * 2);
+        if (this.hazardRng() < dt * 2.2) {
+          this.collectibleManager.spawnCoin(
+            this.player.s + (this.hazardRng() - 0.5) * 4,
+            this.player.y + 4 + this.hazardRng() * 2
+          );
         }
       }
 
@@ -2112,7 +2145,7 @@ export class Game {
       this.resumeCountdown -= dt;
       if (this.resumeCountdown <= 0) {
         this.state = 'playing';
-    this.collectibleManager.setFlagsVisible(true);
+        this.collectibleManager.setFlagsVisible(true);
         if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
       } else if (this.ui.countdownBadge) {
         this.ui.countdownBadge.textContent = String(Math.ceil(this.resumeCountdown));
@@ -2166,8 +2199,12 @@ export class Game {
       return;
     }
 
-    // Menu e pausa renderizzano a ~30 FPS; in Media le ombre si aggiornano ogni 2 frame
-    const isReducedState = this.state === 'menu' || this.state === 'paused' || this.state === 'gameover';
+    // Menu, pausa, fine partita e offerta checkpoint renderizzano a ~30 FPS; in Media le ombre si aggiornano ogni 2 frame
+    const isReducedState =
+      this.state === 'menu' ||
+      this.state === 'paused' ||
+      this.state === 'gameover' ||
+      this.state === 'checkpoint_offer';
     if (isReducedState) {
       if (now - this._lastMenuRender >= 33) {
         this._lastMenuRender = now;

@@ -79,7 +79,7 @@ export function buyUpgrade(id) {
   return true;
 }
 
-export function getMaxLives(mode = 'classic') {
+export function getMaxLives(mode = 'standard') {
   if (mode === 'suddendeath') return 1;
   if (mode === 'zen') return 99;
   return getUpgradeLevel('heart') >= 1 ? 4 : 3;

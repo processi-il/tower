@@ -1684,48 +1684,6 @@ body {
   pointer-events: none;
 }
 
-.touch-controls.left-handed {
-  flex-direction: row-reverse;
-}
-
-.touch-group-left {
-  display: flex;
-  gap: 16px;
-  pointer-events: auto;
-  touch-action: none;
-}
-
-.touch-group-right {
-  pointer-events: auto;
-  touch-action: none;
-}
-
-.touch-btn {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.28);
-  background: var(--surface-hud);
-  color: var(--text-main);
-  font-size: 22px;
-  font-weight: 900;
-  cursor: pointer;
-}
-
-.touch-btn.active {
-  background: rgba(249, 115, 22, 0.55);
-  border-color: var(--primary);
-}
-
-.jump-btn {
-  width: 82px;
-  height: 82px;
-  font-family: var(--font-display);
-  font-size: 16px;
-  background: rgba(249, 115, 22, 0.38);
-  border-color: var(--primary);
-}
-
 /* Countdown 3-2-1 */
 .countdown-badge {
   position: absolute;
