@@ -5,7 +5,9 @@ Gioco platform 3D infinito (Three.js + Vite) in cui il giocatore sale lungo il p
 ## Comandi
 
 - Avvio in sviluppo: `npm run dev`
-- Build di produzione: `npm run build`
+- Lint (`no-undef`): `npm run lint`
+- Build di produzione: `npm run build` (esegue `eslint src && vite build`)
+- Verifica piattaforme (200 torri fino a 600 m): `node scripts/verifica-piattaforme.mjs`
 - Nota: la cartella `dist/` è generata dal build e va ricostruita con `npm run build` dopo ogni modifica.
 
 ## Struttura dei file
@@ -14,16 +16,16 @@ Gioco platform 3D infinito (Three.js + Vite) in cui il giocatore sale lungo il p
 - `src/main.js`: bootstrap app, caricamento dinamico (`import()`) per `modals.js`, `chestOpener.js`, `share.js`, `leaderboard.js`, `debugPanel.js` (attivo solo con `import.meta.env.DEV`), adattamento qualità (ignora i primi 8 s di partita), flusso primo avvio e PWA.
 - `src/style.css`: token CSS (`:root`), font locale `Lilita One` (`public/fonts/LilitaOne-Regular.woff2`), bottoni primari con bordo inferiore scuro, bottom sheet, safe area (`env(safe-area-inset-*)`), `overflow: clip` su `#game-shell`, accessibilità (`:focus-visible`, aree ≥ 44 px, `.large-text`, `.large-hud`, `.reduced-motion`).
 - `src/ui/icons.js`: set di icone SVG in linea con tratto arrotondato.
-- `src/ui/a11yDialog.js`: gestione `inert`, trappola del focus da tastiera e ripristino focus per tutti i dialoghi modali.
+- `src/ui/a11yDialog.js`: gestione `inert`, trappola del focus da tastiera, `resetDialogStack()` e ripristino focus per tutti i dialoghi modali.
 - `src/ui/modals.js`: bottom sheet per Armadio (colonna + griglia 3 colonne, sagome per skin dei bauli, spunta selezione, un solo renderer secondario condiviso per miniature e anteprima), Dettaglio baule, Negozio, Missioni, Record e Impostazioni (inclusa sezione Accessibilità).
 - `src/ui/chestOpener.js`: animazione 3D di apertura bauli sul renderer principale (`game.customSceneOverride`) su sfondo pieno, usabile con tocco o Invio/Spazio.
 - `src/ui/tutorial.js`: tutorial in partita in 3 passi senza pulsanti (trascinamento 1 m, atterraggio sulla 2ª piattaforma, spigolo in discesa).
-- `src/game/Game.js`: loop con fisica fissa a 120 Hz (`FIXED_DT = 1/120`), un solo controllo (trascinamento touch/mouse + salto automatico; frecce ←/→ e A/D attive per accessibilità), camera a molla smorzata che può scendere fino a 3 m sotto il massimo, precompilazione shader (`renderer.compile`), gestione `webglcontextlost`/`webglcontextrestored`, linea del record sulla torre e cache DOM HUD.
+- `src/game/Game.js`: loop con fisica fissa a 120 Hz (`FIXED_DT = 1/120`), un solo controllo (trascinamento touch/mouse + salto automatico; frecce ←/→ e A/D attive per accessibilità), camera a molla smorzata, `chiudiTuttiGliOverlay()` per chiusura coerente di pausa/fine partita/checkpoint, protezione Rifugio (`alRiparo`), atterraggio guidato per il Razzo, linea del record sulla torre e cache DOM HUD (`hudCache` azzerata in `resetWorld`).
 - `src/game/chests.js`: configurazione bauli (`CHEST_TYPES`: Legno 60 m, Argento 150 m, Oro 350 m, Cristallo 700 m), fonti (giornaliero, soglie altezza, baule raro sulla torre, traguardi oro, sfida del giorno), sblocco a metri, coda max 4, garanzia anti-sfortuna (dopo 5 bauli senza nuovi oggetti) e generatore deterministico a seed (`mulberry32`).
 - `src/game/chestModel.js`: modello voxel 3D del baule per rarità con coperchio incernierato.
 - `src/game/save.js`: persistenza `tower_save_v1` con **schema v3** (record unificati per tipo di partita `normal`/`suddendeath`/`zen`, opzioni di accessibilità `reducedFlashes`, `reducedMotion`, `largeText`, `gameSpeed`, `jumpAssist`, `colorblindMode`, `visualSoundCues`, `hudSize`, `vibrationLevel`) e migrazione automatica dalla v2 (mantiene il massimo tra `classic` e `onethumb`).
 - `src/game/skins.js` e `src/game/playerModel.js`: rarità e provenienza per skin/scie/effetti, modello voxel ×1,15 con contorno inverted-hull, rim light Fresnel e battito d'occhi.
-- `src/game/platforms.js`: generazione procedurale con seed (`mulberry32`), geometrie unite (`mergeGeometries`) in cache, tende smerlate, strappi su tende fragili, righe su blink e dettagli per fascia qualità.
+- `src/game/platforms.js`: generazione procedurale con seed (`mulberry32`), `spazioLibero()` e contenimento in faccia per evitare sovrapposizioni/sporgenze, lista sempre ordinata per quota, piattaforma **Rifugio** (`isRest`) con colonna protettiva contro oggetti in caduta, geometrie unite (`mergeGeometries`) in cache, tende smerlate, strappi su tende fragili, righe su blink e dettagli per fascia qualità.
 - `src/game/collectibles.js`: monete su `InstancedMesh` (pool 72), potenziamenti con sprite additivi e bandierine checkpoint triangolari con strisce e targa metri.
 - `src/game/hazards.js`: barricate, pericoli in caduta, trave gigante con avviso 1,5 s e raffiche di vento con seed deterministico.
 - `src/game/towerBuilder.js`: blocchi torre con cantonali e decorazioni per bioma uniti (`mergeGeometries`), targhe di transizione bioma e finestre `InstancedMesh`.
@@ -31,7 +33,7 @@ Gioco platform 3D infinito (Three.js + Vite) in cui il giocatore sale lungo il p
 - `src/game/biomes.js`: definizione dei biomi (`Balconi`, `Tende`, `Cantiere`, `Grattacielo`, `Stratosfera`, `Tempesta`, `Vulcano`, `Giardino`).
 - `src/game/towerMath.js`: coordinate perimetrali (`s`, `FACE_WIDTH`, `PERIMETER`) e trasformazioni 3D.
 - `src/game/pixelTextures.js`: texture procedurali 64×64 su canvas (`NearestFilter`, `generateMipmaps = false`) e gradienti radiali per ombre/bagliori.
-- `src/game/audio.js`: sintetizzatore Web Audio API (max 8 voci simultanee, dedup < 40 ms, scheduler musica con lookahead, `suspend`/`resume`).
+- `src/game/audio.js` e `src/game/audio/` (`motore.js`, `sintesi.js`, `effetti.js`, `musica.js`): motore Web Audio API con `DynamicsCompressorNode`, bus Musica/Effetti/Interfaccia, riverbero generato, ducking, pre-rendering `OfflineAudioContext` per gli effetti e musica procedurale originale a 3 strati adattivi.
 
 ## Costanti di fisica e camera (`src/game/Game.js`)
 
