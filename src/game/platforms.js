@@ -234,6 +234,34 @@ export class PlatformManager {
     });
   }
 
+  clampInsideFace(s, halfWidth) {
+    const ws = wrapS(s);
+    const face = Math.floor(ws / FACE_WIDTH);
+    const local = ws - face * FACE_WIDTH;
+    const minLocal = halfWidth + 0.1;
+    const maxLocal = FACE_WIDTH - 0.1 - halfWidth;
+    if (minLocal <= maxLocal) {
+      const clamped = Math.max(minLocal, Math.min(maxLocal, local));
+      return wrapS(face * FACE_WIDTH + clamped);
+    }
+    return wrapS(face * FACE_WIDTH + FACE_WIDTH * 0.5);
+  }
+
+  spazioLibero(s, y, halfWidth, range = 0) {
+    for (let i = 0; i < this.platforms.length; i++) {
+      const p = this.platforms[i];
+      if (p.broken) continue;
+      if (Math.abs(p.y - y) >= 1.6) continue;
+      const pS = p.type === 'moving' ? p.baseS : p.s;
+      const pRange = p.type === 'moving' ? p.range : 0;
+      const minSep = halfWidth + range + p.halfWidth + pRange + 0.4;
+      if (Math.abs(shortestSDiff(s, pS)) < minSep) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   hasAwningBelow(s, y) {
     for (const p of this.platforms) {
       if (p.type === 'awning' && y - p.y > 0 && y - p.y < 5.5) {
@@ -259,7 +287,7 @@ export class PlatformManager {
       if (this.lastMainType === 'awning' || this.lastMainType === 'fan') {
         dy = Math.min(dy, 2.9 * gravBoost);
       }
-      const nextY = this.highestY + dy;
+      let nextY = this.highestY + dy;
 
       const dir = this.rng() < 0.72 ? 1 : -1;
       const stepS = (2.1 + this.rng() * 2.4) * dir;
@@ -312,29 +340,101 @@ export class PlatformManager {
             )) + (isRest ? 0 : assistBonus);
       const halfWidth = width * 0.5;
 
-      // For static platforms, snap near-corner positions to an exact 90° L-corner!
-      let isCorner = false;
-      let cornerIndex = 0;
-      if (type !== 'moving') {
-        const nearestCorner = Math.round(nextS / FACE_WIDTH) % 4;
-        const cornerS = nearestCorner * FACE_WIDTH;
-        const distToCorner = Math.min(
-          Math.abs(nextS - cornerS),
-          PERIMETER - Math.abs(nextS - cornerS)
-        );
-        if (distToCorner < halfWidth + 0.35 && !this.hasAwningBelow(cornerS, nextY)) {
-          isCorner = true;
-          cornerIndex = nearestCorner;
-          nextS = cornerS;
+      // Calcola posizione valida: dentro la faccia (o agganciata allo spigolo), raggiungibile e con spazio libero
+      const resolvePosition = (candS, candY) => {
+        let sPos = candS;
+        let corner = false;
+        let cIdx = 0;
+
+        if (type !== 'moving') {
+          const nearestCorner = Math.round(sPos / FACE_WIDTH) % 4;
+          const cornerS = nearestCorner * FACE_WIDTH;
+          const distToCorner = Math.min(
+            Math.abs(sPos - cornerS),
+            PERIMETER - Math.abs(sPos - cornerS)
+          );
+          if (
+            distToCorner < halfWidth + 0.35 &&
+            !this.hasAwningBelow(cornerS, candY) &&
+            Math.abs(shortestSDiff(this.lastS, cornerS)) <= 5.8
+          ) {
+            corner = true;
+            cIdx = nearestCorner;
+            sPos = cornerS;
+          }
         }
+
+        const dFromPrev = shortestSDiff(this.lastS, sPos);
+        if (Math.abs(dFromPrev) > 5.8) {
+          sPos = wrapS(this.lastS + Math.sign(dFromPrev) * 5.6);
+          corner = false;
+        }
+
+        if (!corner && type !== 'moving') {
+          sPos = this.clampInsideFace(sPos, halfWidth);
+          // Se il clamp ha reso la piattaforma troppo lontana, prova lo spigolo vicino o avvicina a lastS
+          if (Math.abs(shortestSDiff(this.lastS, sPos)) > 5.8) {
+            const nearestCorner = Math.round(sPos / FACE_WIDTH) % 4;
+            const cornerS = nearestCorner * FACE_WIDTH;
+            if (
+              !this.hasAwningBelow(cornerS, candY) &&
+              Math.abs(shortestSDiff(this.lastS, cornerS)) <= 5.8
+            ) {
+              corner = true;
+              cIdx = nearestCorner;
+              sPos = cornerS;
+            } else {
+              sPos = this.clampInsideFace(
+                wrapS(this.lastS + Math.sign(shortestSDiff(this.lastS, sPos)) * 3.2),
+                halfWidth
+              );
+            }
+          }
+        }
+        return { sPos, corner, cIdx };
+      };
+
+      let finalPos = resolvePosition(nextS, nextY);
+      let range = type === 'moving' ? 1.8 + this.rng() * 0.8 : 0;
+
+      // Controllo spazioLibero con ripieghi orizzontali e verticali
+      for (let vTry = 0; vTry < 5; vTry++) {
+        const offsets = [0, dir * 2.5, -dir * 2.5, dir * 4.2];
+        let found = false;
+        for (let hTry = 0; hTry < offsets.length; hTry++) {
+          const candRawS = hTry === 0 ? nextS : wrapS(this.lastS + offsets[hTry]);
+          const cand = resolvePosition(candRawS, nextY);
+          const effHalf = cand.corner ? Math.max(1.15, width * 0.72) : halfWidth;
+          if (type === 'moving') {
+            let r = range;
+            while (r >= 1.0 && !this.spazioLibero(cand.sPos, nextY, effHalf, r)) {
+              r -= 0.25;
+            }
+            if (r >= 1.0) {
+              range = r;
+              finalPos = cand;
+              found = true;
+              break;
+            }
+          } else if (this.spazioLibero(cand.sPos, nextY, effHalf, 0)) {
+            finalPos = cand;
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+        if (type === 'moving' && vTry === 4) {
+          type = 'balcony';
+          range = 0;
+          finalPos = resolvePosition(nextS, nextY);
+          break;
+        }
+        nextY += 0.4;
       }
 
-      // Verifica che la distanza dalla piattaforma precedente resti sempre raggiungibile
-      const dFromPrev = shortestSDiff(this.lastS, nextS);
-      if (Math.abs(dFromPrev) > 5.8) {
-        nextS = wrapS(this.lastS + Math.sign(dFromPrev) * 5.6);
-        isCorner = false;
-      }
+      nextS = finalPos.sPos;
+      const isCorner = finalPos.corner;
+      const cornerIndex = finalPos.cIdx;
 
       this.spawnPlatform({
         s: nextS,
@@ -345,21 +445,39 @@ export class PlatformManager {
         cornerIndex,
         isMainPath: true,
         isRest,
+        range,
       });
 
-      // Occasional alternate-route platform on the next visible face (+1)
+      // Piattaforma alternativa occasionale sulla faccia successiva (+1)
       if (this.rng() < 0.25) {
-        const altFace = (Math.floor(nextS / FACE_WIDTH) + 1) % 4;
-        const altS = altFace * FACE_WIDTH + 1.8 + this.rng() * 2.4;
+        const altWidth = 1.85;
+        const altHalf = altWidth * 0.5;
+        const altFace = (Math.floor(wrapS(nextS) / FACE_WIDTH) + 1) % 4;
+        const altS = this.clampInsideFace(
+          altFace * FACE_WIDTH + 1.8 + this.rng() * 2.4,
+          altHalf
+        );
         const altY = nextY + (this.rng() - 0.5) * 0.45;
-        if (!this.hasAwningBelow(altS, altY)) {
+        let altType = pickWeightedType(biome.weights, this.rng);
+        let altRange = altType === 'moving' ? 1.8 + this.rng() * 0.8 : 0;
+        if (altType === 'moving') {
+          while (altRange >= 1.0 && !this.spazioLibero(altS, altY, altHalf, altRange)) {
+            altRange -= 0.25;
+          }
+          if (altRange < 1.0) {
+            altType = 'balcony';
+            altRange = 0;
+          }
+        }
+        if (!this.hasAwningBelow(altS, altY) && this.spazioLibero(altS, altY, altHalf, altRange)) {
           this.spawnPlatform({
             s: altS,
             y: altY,
-            width: 1.85,
-            type: pickWeightedType(biome.weights, this.rng),
+            width: altWidth,
+            type: altType,
             isCorner: false,
             isMainPath: false,
+            range: altRange,
           });
         }
       }
@@ -397,7 +515,7 @@ export class PlatformManager {
     }
   }
 
-  spawnPlatform({ s, y, width, type, isStarter = false, isCorner = false, cornerIndex = 0, isMainPath = true, isRest = false }) {
+  spawnPlatform({ s, y, width, type, isStarter = false, isCorner = false, cornerIndex = 0, isMainPath = true, isRest = false, range = null }) {
     const group = new THREE.Group();
     const depth = 1.35;
     const thickness = 0.28;
@@ -552,7 +670,7 @@ export class PlatformManager {
         extra.baseS = s;
         extra.phase = this.rng() * Math.PI * 2;
         extra.speed = 1.2 + this.rng() * 0.6;
-        extra.range = 1.8 + this.rng() * 0.8;
+        extra.range = range !== null ? range : 1.8 + this.rng() * 0.8;
       } else if (type === 'fan') {
         const boxMat = this.getSharedMat('fan_box', () =>
           this.makeMat({
@@ -625,7 +743,15 @@ export class PlatformManager {
 
     this.syncTransform(plat);
     this.scene.add(group);
-    this.platforms.push(plat);
+    // Inserimento ordinato per quota y (ricerca binaria)
+    let lo = 0;
+    let hi = this.platforms.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.platforms[mid].y <= plat.y) lo = mid + 1;
+      else hi = mid;
+    }
+    this.platforms.splice(lo, 0, plat);
     return plat;
   }
 

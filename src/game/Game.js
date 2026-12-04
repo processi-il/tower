@@ -602,10 +602,19 @@ export class Game {
         Math.abs(shortestSDiff(pl.s, cpS)) <= pl.halfWidth + 0.4
     );
     if (!hasPlat) {
+      const width = 3.6;
+      const halfWidth = width * 0.5;
+      let spawnS = this.platformManager.clampInsideFace(cpS, halfWidth);
+      let spawnY = Math.max(0, cpTopY - 0.14);
+      let tries = 0;
+      while (!this.platformManager.spazioLibero(spawnS, spawnY, halfWidth) && tries < 6) {
+        spawnY += 0.4;
+        tries++;
+      }
       this.platformManager.spawnPlatform({
-        s: cpS,
-        y: Math.max(0, cpTopY - 0.14),
-        width: 3.6,
+        s: spawnS,
+        y: spawnY,
+        width,
         type: 'balcony',
         isRest: true,
       });
