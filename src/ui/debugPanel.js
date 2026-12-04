@@ -23,6 +23,7 @@ export function initDebugPanel(game) {
       <button data-pw="slowmo">⏱️</button>
       <button data-pw="heart">❤️</button>
       <button id="dbg-coins">+100🪙</button>
+      <button id="dbg-rain">🌧️ Pioggia di oggetti</button>
     </div>
     <div class="dbg-actions">
       <button data-chest="legno">+Legno</button>
@@ -50,6 +51,19 @@ export function initDebugPanel(game) {
     coinsBtn.blur();
     game.runCoins += 100;
     game.updateHUD();
+  });
+
+  const rainBtn = panel.querySelector('#dbg-rain');
+  rainBtn?.addEventListener('click', () => {
+    rainBtn.blur();
+    for (let i = 0; i < 5; i++) {
+      game.hazardManager.spawnFallingHazard(
+        game.player.s + (i - 2) * 0.25,
+        game.player.y + 7 + i * 1.4,
+        game.currentBiomeId,
+        1.0
+      );
+    }
   });
 
   panel.querySelectorAll('button[data-chest]').forEach((btn) => {

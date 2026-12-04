@@ -270,7 +270,7 @@ export class HazardManager {
     return this.windDir * (2.1 + lateDiff * 0.9) * 0.7;
   }
 
-  update(dt, time, player, cameraY, biomeId, platforms = [], isBeginner = false) {
+  update(dt, time, player, cameraY, biomeId, platforms = [], isBeginner = false, onShieldShatter = null) {
     if (biomeId === 'garden') {
       this.windActive = 0;
       this.windWarn = 0;
@@ -358,9 +358,24 @@ export class HazardManager {
           h.group.rotation.y = tr.angle + time * 1.8;
           h.group.rotation.x += dt * 1.5;
 
+          if (player.alRiparo && player.lastLandedPlat) {
+            const rp = player.lastLandedPlat;
+            const domeTop = rp.y + rp.topOffset + 3.4;
+            if (
+              h.y <= domeTop + h.radius &&
+              h.y >= rp.y + rp.topOffset - 0.3 &&
+              Math.abs(shortestSDiff(h.s, rp.s)) <= rp.halfWidth + 0.4
+            ) {
+              onShieldShatter?.(h.s, domeTop);
+              this.disposeHazard(h);
+              this.hazards.splice(i, 1);
+              continue;
+            }
+          }
+
           const ds = Math.abs(shortestSDiff(player.s, h.s));
           const dy = Math.abs(player.y + 0.45 - h.y);
-          if (ds < h.radius + 0.28 && dy < h.radius + 0.38) {
+          if (ds < h.radius + 0.28 && dy < h.radius + 0.38 && !player.alRiparo) {
             hitKind = 'falling';
           }
         }
@@ -400,7 +415,7 @@ export class HazardManager {
         }
         const ds = Math.abs(shortestSDiff(player.s, h.s));
         const dy = Math.abs(player.y + 0.45 - h.y);
-        if (ds < h.halfWidth + 0.25 && dy < h.halfHeight + 0.35) {
+        if (ds < h.halfWidth + 0.25 && dy < h.halfHeight + 0.35 && !player.alRiparo) {
           hitKind = 'barricade';
         }
       } else if (h.kind === 'giant') {
@@ -427,7 +442,7 @@ export class HazardManager {
         }
         const ds = Math.abs(shortestSDiff(player.s, h.s));
         const dy = Math.abs(player.y + 0.45 - h.y);
-        if (ds < h.halfWidth + 0.24 && dy < h.halfHeight + 0.34) {
+        if (ds < h.halfWidth + 0.24 && dy < h.halfHeight + 0.34 && !player.alRiparo) {
           hitKind = 'giant';
         }
       }

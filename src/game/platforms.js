@@ -7,7 +7,7 @@ import {
   createFragileAwningTexture,
   createBlinkStripeTexture,
 } from './pixelTextures.js';
-import { saveManager, isReducedFlashes } from './save.js';
+import { saveManager, isReducedFlashes, isReducedMotion, isColorblindMode } from './save.js';
 
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
@@ -157,6 +157,86 @@ export class PlatformManager {
       }
       const merged = mergeGeometries(parts, false);
       parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getRefugeGeo(width, depth, colorblind = false) {
+    const key = `refuge_${width.toFixed(2)}_${depth.toFixed(2)}_${colorblind ? 1 : 0}`;
+    if (!this.geoCache[key]) {
+      const tealParts = [];
+      const goldParts = [];
+      const darkParts = [];
+
+      // Lastra principale verde acqua (spessore 0.4 m totale: 0.32 sopra + 0.08 sotto)
+      const slab = new THREE.BoxGeometry(width, 0.32, depth);
+      slab.translate(0, 0.04, 0);
+      tealParts.push(slab);
+
+      const under = new THREE.BoxGeometry(width, 0.08, depth);
+      under.translate(0, -0.16, 0);
+      darkParts.push(under);
+
+      // Bordo dorato su fronte e lati
+      const frontTrim = new THREE.BoxGeometry(width + 0.08, 0.1, 0.1);
+      frontTrim.translate(0, 0.16, depth * 0.5);
+      goldParts.push(frontTrim);
+
+      const leftTrim = new THREE.BoxGeometry(0.1, 0.1, depth + 0.06);
+      leftTrim.translate(-width * 0.5, 0.16, 0);
+      goldParts.push(leftTrim);
+
+      const rightTrim = new THREE.BoxGeometry(0.1, 0.1, depth + 0.06);
+      rightTrim.translate(width * 0.5, 0.16, 0);
+      goldParts.push(rightTrim);
+
+      // Sagoma scudo sul fronte (più grande e con contorno se Colori distinguibili)
+      const sc = colorblind ? 1.35 : 1.0;
+      const zFront = depth * 0.52;
+      if (colorblind) {
+        const bgTop = new THREE.BoxGeometry(0.42 * sc, 0.22 * sc, 0.04);
+        bgTop.translate(0, 0.03, zFront - 0.01);
+        darkParts.push(bgTop);
+        const bgTip = new THREE.BoxGeometry(0.24 * sc, 0.14 * sc, 0.04);
+        bgTip.translate(0, -0.11 * sc, zFront - 0.01);
+        darkParts.push(bgTip);
+      }
+      const shTop = new THREE.BoxGeometry(0.34 * sc, 0.18 * sc, 0.06);
+      shTop.translate(0, 0.03, zFront);
+      goldParts.push(shTop);
+      const shTip = new THREE.BoxGeometry(0.18 * sc, 0.11 * sc, 0.06);
+      shTip.translate(0, -0.09 * sc, zFront);
+      goldParts.push(shTip);
+
+      const tealGeo = mergeGeometries(tealParts, false);
+      const goldGeo = mergeGeometries(goldParts, false);
+      const darkGeo = mergeGeometries(darkParts, false);
+      tealParts.forEach((p) => p.dispose());
+      goldParts.forEach((p) => p.dispose());
+      darkParts.forEach((p) => p.dispose());
+
+      const merged = mergeGeometries([tealGeo, goldGeo, darkGeo], true);
+      tealGeo.dispose();
+      goldGeo.dispose();
+      darkGeo.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getRefugeColumnGeo(width, depth) {
+    const key = `refuge_col_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const col = new THREE.BoxGeometry(width + 0.5, 3.4, depth + 0.4);
+      col.translate(0, 0.2 + 1.7, 0.05);
+      const rim = new THREE.BoxGeometry(width + 0.56, 0.1, depth + 0.46);
+      rim.translate(0, 0.2 + 3.4, 0.05);
+      const merged = mergeGeometries([col, rim], false);
+      col.dispose();
+      rim.dispose();
       merged.userData.shared = true;
       this.geoCache[key] = merged;
     }
@@ -461,6 +541,21 @@ export class PlatformManager {
         let corner = false;
         let cIdx = 0;
 
+        if (isRest) {
+          // Rifugio: sempre dritto, centrato sulla faccia (local 2.5..3.5) e raggiungibile (<= 5.6 m)
+          const ws = wrapS(candS);
+          const face = Math.floor(ws / FACE_WIDTH);
+          const local = Math.max(2.5, Math.min(3.5, ws - face * FACE_WIDTH));
+          sPos = wrapS(face * FACE_WIDTH + local);
+          if (Math.abs(shortestSDiff(this.lastS, sPos)) > 5.6) {
+            const lastFace = Math.floor(wrapS(this.lastS) / FACE_WIDTH);
+            const lastLocal = wrapS(this.lastS) - lastFace * FACE_WIDTH;
+            const targetLocal = lastLocal <= 3.0 ? 2.5 : 3.5;
+            sPos = wrapS(lastFace * FACE_WIDTH + targetLocal);
+          }
+          return { sPos, corner: false, cIdx: 0 };
+        }
+
         if (type !== 'moving') {
           const nearestCorner = Math.round(sPos / FACE_WIDTH) % 4;
           const cornerS = nearestCorner * FACE_WIDTH;
@@ -698,7 +793,45 @@ export class PlatformManager {
       extra.visualGroup = inner;
       group.add(inner);
     } else {
-      if (type === 'balcony') {
+      if (isRest) {
+        const tealMat = this.getSharedMat('refuge_teal', () =>
+          this.makeMat({ color: 0x5eead4, roughness: 0.6, metalness: 0.05 })
+        );
+        const goldMat = this.getSharedMat('refuge_gold', () =>
+          this.makeMat({
+            color: 0xfbbf24,
+            emissive: 0xb45309,
+            emissiveIntensity: 0.35,
+            roughness: 0.35,
+            metalness: 0.3,
+          })
+        );
+        const darkMat = this.getSharedMat('refuge_dark', () =>
+          this.makeMat({ color: 0x134e4a, roughness: 0.9 })
+        );
+        const refugeMesh = new THREE.Mesh(
+          this.getRefugeGeo(width, depth, isColorblindMode()),
+          [tealMat, goldMat, darkMat]
+        );
+        refugeMesh.castShadow = true;
+        refugeMesh.receiveShadow = true;
+        group.add(refugeMesh);
+
+        const colDimMat = this.getSharedMat('refuge_col_dim', () =>
+          new THREE.MeshBasicMaterial({
+            color: 0x5eead4,
+            transparent: true,
+            opacity: 0.11,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        const colMesh = new THREE.Mesh(this.getRefugeColumnGeo(width, depth), colDimMat);
+        group.add(colMesh);
+        extra.refugeCol = colMesh;
+        extra.refugeLit = false;
+      } else if (type === 'balcony') {
         const slabMat = this.getSharedMat(isStarter ? 'balcony_starter' : 'balcony', () =>
           this.makeMat({
             map: this.balconyTex,
@@ -846,7 +979,7 @@ export class PlatformManager {
       y,
       width,
       halfWidth: isCorner ? Math.max(1.15, width * 0.72) : width * 0.5,
-      topOffset: 0.14,
+      topOffset: isRest ? 0.2 : 0.14,
       type,
       isCorner,
       isMainPath,
@@ -995,6 +1128,40 @@ export class PlatformManager {
           if (!p.isCorner) {
             p.group.rotation.z += dt * 2.5;
           }
+        }
+      }
+
+      if (p.isRest && p.refugeCol) {
+        const isLit = Boolean(player && player.alRiparo && player.lastLandedPlat === p);
+        if (p.refugeLit !== isLit) {
+          p.refugeLit = isLit;
+          p.refugeCol.material = isLit
+            ? this.getSharedMat('refuge_col_lit', () =>
+                new THREE.MeshBasicMaterial({
+                  color: 0x99f6e4,
+                  transparent: true,
+                  opacity: 0.26,
+                  blending: THREE.AdditiveBlending,
+                  depthWrite: false,
+                  side: THREE.DoubleSide,
+                })
+              )
+            : this.getSharedMat('refuge_col_dim', () =>
+                new THREE.MeshBasicMaterial({
+                  color: 0x5eead4,
+                  transparent: true,
+                  opacity: 0.11,
+                  blending: THREE.AdditiveBlending,
+                  depthWrite: false,
+                  side: THREE.DoubleSide,
+                })
+              );
+        }
+        if (!isReducedMotion() && !isReducedFlashes()) {
+          const sPulse = 1 + Math.sin(time * 4.0) * 0.02;
+          p.refugeCol.scale.set(sPulse, 1, sPulse);
+        } else {
+          p.refugeCol.scale.set(1, 1, 1);
         }
       }
 

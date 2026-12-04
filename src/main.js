@@ -38,8 +38,8 @@ const ui = {
   zoneBannerHint: document.getElementById('zone-banner-hint'),
   windBadge: document.getElementById('wind-badge'),
   hazardEdgeBadge: document.getElementById('hazard-edge-badge'),
-  restBadge: document.getElementById('rest-badge'),
-  restBarFill: document.getElementById('rest-bar-fill'),
+  refugeBadge: document.getElementById('refuge-badge'),
+  refugeIco: document.getElementById('refuge-ico'),
   powerupBadge: document.getElementById('powerup-badge'),
   powerupIcon: document.getElementById('powerup-icon'),
   powerupRingFill: document.getElementById('powerup-ring-fill'),
@@ -121,6 +121,7 @@ function injectIcons() {
   if (ui.resumeBtn) ui.resumeBtn.innerHTML = icon('play');
   if (ui.pauseHomeBtn) ui.pauseHomeBtn.innerHTML = icon('home');
   if (ui.pauseSettingsBtn) ui.pauseSettingsBtn.innerHTML = icon('settings');
+  if (ui.refugeIco) ui.refugeIco.innerHTML = icon('shield');
 }
 injectIcons();
 

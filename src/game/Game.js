@@ -203,7 +203,7 @@ export class Game {
       powerup: '',
       wind: '',
       hazard: '',
-      restPct: -1,
+      alRiparo: false,
     };
     this.physicsAccumulator = 0;
     this._frameCounter = 0;
@@ -232,6 +232,7 @@ export class Game {
     this.platformManager.spawnPlatform({ s: 9, y: 1, width: 2.2, type: 'ice_glass', isMainPath: false });
     this.platformManager.spawnPlatform({ s: 15, y: 1, width: 2.2, type: 'awning', isMainPath: false });
     this.platformManager.spawnPlatform({ s: 21, y: 1, width: 2.2, type: 'fan', isMainPath: false });
+    this.platformManager.spawnPlatform({ s: 3, y: 5, width: 4.5, type: 'balcony', isRest: true, isMainPath: false });
     this.renderer.compile(this.scene, this.camera);
   }
 
@@ -297,8 +298,8 @@ export class Game {
       coyoteTimer: 0,
       jumpBuffer: 0,
       autoJumpDelay: 0.4,
-      autoJumpPending: false,
-      restTimer: 0,
+      lastLandedPlat: null,
+      alRiparo: false,
       lastPlatType: 'balcony',
       cornerKickAvailable: true,
       isBoosted: false,
@@ -552,7 +553,7 @@ export class Game {
     if (this.ui.zoneBanner) this.ui.zoneBanner.classList.add('hidden');
     if (this.ui.windBadge) this.ui.windBadge.classList.add('hidden');
     if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
-    if (this.ui.restBadge) this.ui.restBadge.classList.add('hidden');
+    if (this.ui.refugeBadge) this.ui.refugeBadge.classList.add('hidden');
     if (this.ui.powerupBadge) this.ui.powerupBadge.classList.add('hidden');
     if (this.ui.tutorialOverlay) this.ui.tutorialOverlay.classList.add('hidden');
     if (this.ui.homeScreen) this.ui.homeScreen.classList.remove('hidden');
@@ -864,7 +865,7 @@ export class Game {
     this.ui.zoneBanner.classList.add('hidden');
     this.ui.windBadge.classList.add('hidden');
     if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
-    if (this.ui.restBadge) this.ui.restBadge.classList.add('hidden');
+    if (this.ui.refugeBadge) this.ui.refugeBadge.classList.add('hidden');
     if (this.ui.powerupBadge) this.ui.powerupBadge.classList.add('hidden');
     if (this.ui.tutorialOverlay) this.ui.tutorialOverlay.classList.add('hidden');
   }
@@ -1249,19 +1250,12 @@ export class Game {
       p.facing = moveAxis > 0 ? 1 : -1;
     }
 
-    // Salto automatico (partenza dopo 0,4s, riposo 1s, altrimenti salto immediato)
+    // Salto automatico (partenza dopo 0,4s, altrimenti salto immediato)
     if (!p.grounded) {
       p.autoJumpDelay = 0;
-      p.restTimer = 0;
-      p.autoJumpPending = false;
     } else if (p.autoJumpDelay > 0) {
       p.autoJumpDelay -= dt;
       if (p.autoJumpDelay <= 0) {
-        p.jumpBuffer = 0.13;
-      }
-    } else if (p.restTimer > 0) {
-      p.restTimer -= dt;
-      if (p.restTimer <= 0) {
         p.jumpBuffer = 0.13;
       }
     }
@@ -1343,8 +1337,6 @@ export class Game {
 
     // Vertical gravity (scaled by biome) & swept platform collision
     const prevY = p.y;
-    const wasGrounded = p.grounded;
-    const prevStandingPlat = p.standingPlat;
     const currentBiome = getBiomeForHeight(Math.max(0, Math.floor(p.y)));
     if (this.powerups.rocket > 0) {
       p.vy = 16.5;
@@ -1379,6 +1371,7 @@ export class Game {
             const fallSpeed = Math.abs(p.vy);
             p.y = platTop;
             p.standingPlat = plat;
+            p.lastLandedPlat = plat;
             p.lastPlatS = plat.s;
             this.platformManager.triggerStep(plat);
             if (p.rocketProtected || this.rocketTarget) {
@@ -1463,22 +1456,15 @@ export class Game {
               } else if (!isPerfect) {
                 sound.land();
               }
-              if (plat.isRest) {
-                if (!wasGrounded || prevStandingPlat !== plat) {
-                  p.restTimer = 1.0;
-                  p.autoJumpPending = false;
-                }
-              } else {
-                // Salto immediato all'atterraggio
-                p.vy = JUMP_VEL;
-                p.grounded = false;
-                p.standingPlat = null;
-                p.coyoteTimer = 0;
-                p.jumpBuffer = 0;
-                p.squash = 0.35;
-                sound.jump(false);
-                this.vibrate(12);
-              }
+              // Salto immediato all'atterraggio (anche sul Rifugio)
+              p.vy = JUMP_VEL;
+              p.grounded = false;
+              p.standingPlat = null;
+              p.coyoteTimer = 0;
+              p.jumpBuffer = 0;
+              p.squash = 0.35;
+              sound.jump(false);
+              this.vibrate(12);
             }
             break;
           }
@@ -1490,6 +1476,25 @@ export class Game {
     p.squash = THREE.MathUtils.lerp(p.squash, 0, Math.min(1, dt * 12));
     if (p.spin > 0) {
       p.spin = Math.max(0, p.spin - dt * 16);
+    }
+
+    // Aggiorna stato Rifugio (alRiparo) senza allocazioni
+    const rp = p.lastLandedPlat;
+    const wasAlRiparo = p.alRiparo;
+    p.alRiparo = Boolean(
+      rp &&
+        rp.isRest &&
+        !rp.broken &&
+        Math.abs(shortestSDiff(p.s, rp.s)) <= rp.halfWidth + 0.3 &&
+        p.y >= rp.y + rp.topOffset - 0.3 &&
+        p.y <= rp.y + rp.topOffset + 3.4
+    );
+    if (p.alRiparo && !wasAlRiparo) {
+      if (!saveManager.data.settings.refugeTutorialSeen) {
+        saveManager.data.settings.refugeTutorialSeen = true;
+        saveManager.save();
+        this.onShowToast?.("Rifugio: qui niente colpi dall'alto", 2600);
+      }
     }
 
     // Track max height
@@ -1869,7 +1874,11 @@ export class Game {
               this.cameraY,
               this.currentBiomeId,
               this.platformManager.platforms,
-              this.isBeginnerRun
+              this.isBeginnerRun,
+              (hS, domeTop) => {
+                this.particleManager.spawnFragileFragments(hS, domeTop);
+                sound.coin?.(1.3);
+              }
             );
       this.syncPlayerMesh(dt);
       this.updateCamera(dt);
@@ -2040,19 +2049,12 @@ export class Game {
         }
       }
 
-      if (this.ui.restBadge && this.ui.restBarFill) {
-        const restPct =
-          this.player.restTimer > 0
-            ? Math.max(0, Math.min(100, Math.round((1 - this.player.restTimer) * 100)))
-            : -1;
-        if (this.hudCache.restPct !== restPct) {
-          this.hudCache.restPct = restPct;
-          if (restPct >= 0) {
-            this.ui.restBadge.classList.remove('hidden');
-            this.ui.restBarFill.style.width = `${restPct}%`;
-          } else {
-            this.ui.restBadge.classList.add('hidden');
-          }
+      if (this.ui.refugeBadge && this.hudCache.alRiparo !== this.player.alRiparo) {
+        this.hudCache.alRiparo = this.player.alRiparo;
+        if (this.player.alRiparo) {
+          this.ui.refugeBadge.classList.remove('hidden');
+        } else {
+          this.ui.refugeBadge.classList.add('hidden');
         }
       }
 

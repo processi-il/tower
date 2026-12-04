@@ -278,7 +278,8 @@ export class CollectibleManager {
     group.add(base, pole, topBall, flag, sign);
     group.visible = this.flagsVisible;
 
-    const tr = getPerimeterTransform(plat.s, 0.85);
+    const flagS = plat.isRest ? wrapS(plat.s + 1.45) : plat.s;
+    const tr = getPerimeterTransform(flagS, 0.85);
     group.position.set(tr.x, plat.y + plat.topOffset, tr.z);
     group.rotation.y = tr.angle;
     this.scene.add(group);
@@ -286,7 +287,7 @@ export class CollectibleManager {
       plat,
       group,
       flag,
-      s: plat.s,
+      s: flagS,
       y: plat.y + plat.topOffset,
       activated: false,
     });
@@ -330,16 +331,26 @@ export class CollectibleManager {
       }
     }
 
-    // Genera bandierine checkpoint ogni 50 m
+    // Genera bandierine checkpoint ogni 50 m (cerca prima un Rifugio)
     while (this.nextCheckpointY < targetY) {
-      const candidate = platforms.find(
+      let candidate = platforms.find(
         (p) =>
           !p.broken &&
           p.isMainPath &&
-          (p.isRest || p.type === 'balcony') &&
+          p.isRest &&
           p.y >= this.nextCheckpointY - 3 &&
           p.y <= this.nextCheckpointY + 5
       );
+      if (!candidate) {
+        candidate = platforms.find(
+          (p) =>
+            !p.broken &&
+            p.isMainPath &&
+            p.type === 'balcony' &&
+            p.y >= this.nextCheckpointY - 3 &&
+            p.y <= this.nextCheckpointY + 5
+        );
+      }
       if (candidate) {
         this.spawnCheckpointFlag(candidate);
         this.nextCheckpointY += 50;

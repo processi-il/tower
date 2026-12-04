@@ -47,6 +47,7 @@ function defaultSaveData() {
       graphicsQuality: estimateDefaultQuality(), // 'low' | 'medium' | 'high'
       autoDowngraded: false,
       tutorialDone: false,
+      refugeTutorialSeen: false,
       a2hsDismissed: false,
     },
     economy: {
@@ -271,4 +272,8 @@ export function isReducedMotion() {
 
 export function isReducedFlashes() {
   return Boolean(saveManager.data.settings.reducedFlashes);
+}
+
+export function isColorblindMode() {
+  return Boolean(saveManager.data.settings.colorblindMode);
 }
