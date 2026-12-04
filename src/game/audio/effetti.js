@@ -209,6 +209,14 @@ const SFX_SPECS = [
     synthTone(ctx, d, 0, { freq: 440, type: 'sine', attack: 0.004, decay: 0.05, sustain: 0.1, release: 0.04, peak: 0.16 });
     synthTone(ctx, d, 0.06, { freq: 329.63, type: 'sine', attack: 0.004, decay: 0.06, sustain: 0.1, release: 0.05, peak: 0.16 });
   }],
+  ['furia_inizio', 0.45, (ctx, d) => {
+    [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => {
+      synthFM(ctx, d, i * 0.045, { carrierFreq: f, modRatio: 2.0, modIndex: 130, attack: 0.004, decay: 0.12, sustain: 0.18, release: 0.12, peak: 0.24 });
+    });
+  }],
+  ['furia_fine', 0.32, (ctx, d) => {
+    synthTone(ctx, d, 0, { freq: 523.25, endFreq: 220, type: 'triangle', attack: 0.006, decay: 0.18, sustain: 0.12, release: 0.1, peak: 0.22 });
+  }],
   ['pause_out', 0.2, (ctx, d) => {
     synthTone(ctx, d, 0, { freq: 329.63, type: 'sine', attack: 0.004, decay: 0.05, sustain: 0.1, release: 0.04, peak: 0.16 });
     synthTone(ctx, d, 0.06, { freq: 440, type: 'sine', attack: 0.004, decay: 0.06, sustain: 0.1, release: 0.05, peak: 0.16 });
@@ -363,6 +371,14 @@ export class EffettiAudio {
 
   comboMilestone() {
     this._play('combo_milestone', { gain: 0.9, reverb: 0.3, dedupMs: 120 });
+  }
+
+  furiaInizio() {
+    this._play('furia_inizio', { gain: 0.95, reverb: 0.3, dedupMs: 150 });
+  }
+
+  furiaFine() {
+    this._play('furia_fine', { gain: 0.85, reverb: 0.2, dedupMs: 150 });
   }
 
   wallKick() {

@@ -1,5 +1,6 @@
 import { saveManager } from './save.js';
 import { spendCoins } from './economy.js';
+import { traccia } from './telemetria.js';
 
 export const SKINS = [
   {
@@ -212,6 +213,7 @@ export function equipOrBuySkin(id) {
   if (!col.unlockedSkins.includes(id)) {
     if (!spendCoins(skin.cost)) return false;
     col.unlockedSkins.push(id);
+    traccia('acquisto', { categoria: 'skin', id, costo: skin.cost });
   }
   col.equippedSkin = id;
   saveManager.save();
@@ -225,6 +227,7 @@ export function equipOrBuyTrail(id) {
   if (!col.unlockedTrails.includes(id)) {
     if (!spendCoins(tr.cost)) return false;
     col.unlockedTrails.push(id);
+    traccia('acquisto', { categoria: 'scia', id, costo: tr.cost });
   }
   col.equippedTrail = id;
   saveManager.save();
@@ -238,6 +241,7 @@ export function equipOrBuyLanding(id) {
   if (!col.unlockedLandings.includes(id)) {
     if (!spendCoins(ld.cost)) return false;
     col.unlockedLandings.push(id);
+    traccia('acquisto', { categoria: 'effetto', id, costo: ld.cost });
   }
   col.equippedLanding = id;
   saveManager.save();

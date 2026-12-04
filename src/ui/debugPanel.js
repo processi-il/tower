@@ -1,7 +1,9 @@
-// Pannello Debug (?debug=1) — non tocca il pulsante FASE esistente
+// Pannello Debug (?debug=1) — il pulsante FASE è attivo solo in sviluppo (import.meta.env.DEV)
 import { awardChest, ensureChestState, CHEST_TYPES } from '../game/chests.js';
 import { saveManager } from '../game/save.js';
 import { sound } from '../game/audio.js';
+import { ultimiEventi } from '../game/telemetria.js';
+import { varianti, impostaVarianteDebug, ripristinaVariantiDebug } from '../game/varianti.js';
 
 export function initDebugPanel(game) {
   if (!import.meta.env.DEV) return null;
@@ -44,8 +46,12 @@ export function initDebugPanel(game) {
       <button id="dbg-chest-fill">Riempi slot con bauli pronti</button>
       <button id="dbg-chest-reset">Azzera bauli</button>
       <button id="dbg-sounds-toggle">🔊 Suoni</button>
+      <button id="dbg-tel-toggle">📊 Telemetria</button>
+      <button id="dbg-var-toggle">🎛️ Varianti</button>
     </div>
     <div id="dbg-sounds-box" style="display:none;max-height:180px;overflow-y:auto;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.2);"></div>
+    <div id="dbg-tel-box" style="display:none;max-height:200px;overflow-y:auto;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.2);font-size:10px;"></div>
+    <div id="dbg-var-box" style="display:none;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.2);font-size:10px;"></div>
   `;
   document.getElementById('game-shell')?.appendChild(panel);
 
@@ -261,6 +267,103 @@ export function initDebugPanel(game) {
     }
   });
 
+  const varToggleBtn = panel.querySelector('#dbg-var-toggle');
+  const varBox = panel.querySelector('#dbg-var-box');
+  function renderVarBox() {
+    if (!varBox) return;
+    const camOpts = ['attuale', 'B', 'C']
+      .map(
+        (c) =>
+          `<button data-vcam="${c}" style="font-weight:${varianti.camera === c ? '700' : '400'};border:${varianti.camera === c ? '1px solid #38bdf8' : '1px solid rgba(255,255,255,0.2)'};">${c}</button>`
+      )
+      .join(' ');
+    const boolKeys = [
+      ['avvisiCompatti', 'Avvisi compatti'],
+      ['minaccia', 'Minaccia che sale'],
+      ['furia', 'Furia'],
+      ['bersaglio', 'Bersaglio'],
+      ['ripartenzaRapida', 'Ripartenza rapida'],
+    ];
+    const boolRows = boolKeys
+      .map(
+        ([k, label]) =>
+          `<label style="display:flex;justify-content:space-between;align-items:center;margin:2px 0;gap:6px;">
+            <span>${label}</span>
+            <input type="checkbox" data-vkey="${k}" ${varianti[k] ? 'checked' : ''} />
+          </label>`
+      )
+      .join('');
+    varBox.innerHTML = `
+      <div style="margin-bottom:4px;">Camera: ${camOpts}</div>
+      ${boolRows}
+      <div style="display:flex;gap:4px;margin-top:4px;">
+        <button id="dbg-var-all-off" type="button">Tutte OFF</button>
+        <button id="dbg-var-reset" type="button">Predefinite</button>
+      </div>
+    `;
+    varBox.querySelectorAll('button[data-vcam]').forEach((b) => {
+      b.addEventListener('click', () => {
+        impostaVarianteDebug('camera', b.dataset.vcam);
+        renderVarBox();
+      });
+    });
+    varBox.querySelectorAll('input[data-vkey]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        impostaVarianteDebug(inp.dataset.vkey, inp.checked);
+      });
+    });
+    varBox.querySelector('#dbg-var-all-off')?.addEventListener('click', () => {
+      impostaVarianteDebug('camera', 'attuale');
+      for (const [k] of boolKeys) impostaVarianteDebug(k, false);
+      renderVarBox();
+    });
+    varBox.querySelector('#dbg-var-reset')?.addEventListener('click', () => {
+      ripristinaVariantiDebug();
+      renderVarBox();
+    });
+  }
+  varToggleBtn?.addEventListener('click', () => {
+    varToggleBtn.blur();
+    if (!varBox) return;
+    const show = varBox.style.display === 'none';
+    varBox.style.display = show ? 'block' : 'none';
+    if (show) renderVarBox();
+  });
+
+  const telToggleBtn = panel.querySelector('#dbg-tel-toggle');
+  const telBox = panel.querySelector('#dbg-tel-box');
+  function renderTelBox() {
+    if (!telBox || telBox.style.display === 'none') return;
+    const evs = ultimiEventi();
+    const ultimi10 = evs.slice(-10).reverse();
+    const righe = ultimi10
+      .map((ev) => {
+        const datiStr = JSON.stringify(ev.dati || {});
+        const abbr = datiStr.length > 64 ? `${datiStr.slice(0, 61)}...` : datiStr;
+        return `<div style="margin:2px 0;word-break:break-all;"><strong>${ev.nome}</strong> <span style="opacity:0.75">${abbr}</span></div>`;
+      })
+      .join('');
+    telBox.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <span>Buffer: <strong>${evs.length}</strong> eventi</span>
+        <button id="dbg-tel-copy" type="button">Copia JSON</button>
+      </div>
+      ${righe || '<div style="opacity:0.6">Nessun evento</div>'}
+    `;
+    telBox.querySelector('#dbg-tel-copy')?.addEventListener('click', () => {
+      const json = JSON.stringify(ultimiEventi(), null, 2);
+      navigator.clipboard?.writeText(json).catch(() => {});
+      game.onShowToast?.('JSON telemetria copiato');
+    });
+  }
+  telToggleBtn?.addEventListener('click', () => {
+    telToggleBtn.blur();
+    if (!telBox) return;
+    const show = telBox.style.display === 'none';
+    telBox.style.display = show ? 'block' : 'none';
+    if (show) renderTelBox();
+  });
+
   const statsEl = panel.querySelector('#dbg-stats');
   const drawEl = panel.querySelector('#dbg-draw');
   const memEl = panel.querySelector('#dbg-mem');
@@ -362,6 +465,7 @@ export function initDebugPanel(game) {
         if (camEl) {
           camEl.textContent = `Cam: ${Math.round(deg)} °/s (max 3s: ${Math.round(maxDeg)})`;
         }
+        renderTelBox();
 
         debugSnapshot.fpsAvg = fpsAvg;
         debugSnapshot.fps1Pct = fps1Pct;

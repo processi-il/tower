@@ -1,4 +1,5 @@
 import { saveManager } from './save.js';
+import { traccia } from './telemetria.js';
 
 export const UPGRADE_DEFS = [
   {
@@ -76,6 +77,7 @@ export function buyUpgrade(id) {
   if (!spendCoins(cost)) return false;
   saveManager.data.economy.upgrades[id] = getUpgradeLevel(id) + 1;
   saveManager.save();
+  traccia('acquisto', { categoria: 'potenziamento', id, costo: cost });
   return true;
 }
 

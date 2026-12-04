@@ -24,6 +24,7 @@
       <div id="game-shell">
         <canvas id="game-canvas"></canvas>
         <div id="speed-lines" class="speed-lines"></div>
+        <div id="minaccia-bordo" class="minaccia-bordo" aria-hidden="true"></div>
         <div id="confetti-layer" class="confetti-layer hidden" aria-hidden="true"></div>
 
         <!-- Schermata di caricamento iniziale -->
@@ -194,6 +195,17 @@
               <button id="final-open-chest-btn" class="mini-btn primary hidden" type="button">Apri baule</button>
               <button id="share-btn" class="round-action-btn" aria-label="Condividi"></button>
             </div>
+          </div>
+        </div>
+
+        <!-- Ripartenza rapida (partite brevi < 20 m) -->
+        <div id="rapida-overlay" class="overlay rapida-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="rapida-title">
+          <button id="rapida-home-btn" class="round-action-btn rapida-home-btn" aria-label="Home"></button>
+          <div class="rapida-center">
+            <div id="rapida-height" class="rapida-height">0 m</div>
+            <button id="rapida-retry-btn" class="rapida-retry-btn" type="button">
+              <span id="rapida-title">TOCCA PER RIPROVARE</span>
+            </button>
           </div>
         </div>
 

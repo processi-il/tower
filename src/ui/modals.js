@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { createVoxelPlayer } from '../game/playerModel.js';
 import { saveManager, isReducedMotion } from '../game/save.js';
 import { sound } from '../game/audio.js';
+import { svuotaBufferTelemetria } from '../game/telemetria.js';
+
+const INFORMATIVA_URL = '';
 import { getCoins, UPGRADE_DEFS, getUpgradeLevel, getUpgradeCost, buyUpgrade } from '../game/economy.js';
 import {
   SKINS,
@@ -699,6 +702,20 @@ export class ModalManager {
         <button id="set-vissound" class="toggle-switch ${s.visualSoundCues ? 'on' : ''}" role="switch" aria-checked="${Boolean(s.visualSoundCues)}" aria-labelledby="lbl-vis-sound"></button>
       </div>
 
+      <div class="settings-group-title">Statistiche anonime</div>
+      <div class="settings-row">
+        <span>Invia statistiche anonime</span>
+        <button id="set-telemetria" class="mini-btn ${(saveManager.data.telemetria?.attiva !== false) ? 'primary' : ''}" aria-pressed="${saveManager.data.telemetria?.attiva !== false}">${saveManager.data.telemetria?.attiva !== false ? 'Attive' : 'Spente'}</button>
+      </div>
+      <div class="settings-note" style="font-size:12px;color:var(--text-muted);line-height:1.4;margin:4px 0 8px;">
+        <strong>Cosa raccogliamo:</strong> apertura app (fascia schermo, lingua, qualità, accessibilità), passi del tutorial, inizio e fine partita (metri, punteggio, durata, bioma, causa di morte, FPS medi), uso del checkpoint, riprova, apertura bauli, acquisti con monete, condivisione ed errori tecnici.<br />
+        <strong>Cosa NON raccogliamo:</strong> nessun identificativo del dispositivo, nessun cookie, nessun dato personale, nome, email o posizione.
+      </div>
+      <div class="settings-row ${INFORMATIVA_URL ? '' : 'hidden'}">
+        <span>Privacy</span>
+        <a id="link-privacy" class="mini-btn" href="${INFORMATIVA_URL}" target="_blank" rel="noopener">Informativa privacy</a>
+      </div>
+
       <div class="settings-group-title">Altro</div>
       <div class="settings-row">
         <span>Tutorial</span>
@@ -823,6 +840,17 @@ export class ModalManager {
       s.visualSoundCues = !s.visualSoundCues;
       saveManager.save();
       this.renderSettings();
+    });
+    this.bodyEl.querySelector('#set-telemetria')?.addEventListener('click', () => {
+      if (!saveManager.data.telemetria) {
+        saveManager.data.telemetria = { attiva: true, primaApertura: '', ultimoGiornoAperto: '' };
+      }
+      const next = saveManager.data.telemetria.attiva === false;
+      saveManager.data.telemetria.attiva = next;
+      if (!next) svuotaBufferTelemetria();
+      saveManager.save();
+      this.renderSettings();
+      this.bodyEl.querySelector('#set-telemetria')?.focus({ preventScroll: true });
     });
     this.bodyEl.querySelector('#set-tut')?.addEventListener('click', () => {
       this.close();

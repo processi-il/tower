@@ -72,6 +72,8 @@ class SoundFacade {
   land(platType, biomeId) { this.effetti.land(platType, biomeId); }
   perfectNote(combo, biomeId) { this.effetti.perfectNote(combo, biomeId); }
   comboMilestone() { this.effetti.comboMilestone(); }
+  furiaInizio() { this.effetti.furiaInizio(); }
+  furiaFine() { this.effetti.furiaFine(); }
   wallKick() { this.effetti.wallKick(); }
   bounce() { this.effetti.bounce(); }
   fan() { this.effetti.fan(); }

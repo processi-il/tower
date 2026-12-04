@@ -21,6 +21,7 @@ import {
 } from './pixelTextures.js';
 import { saveManager, isReducedFlashes, isReducedMotion, isColorblindMode } from './save.js';
 import { sound } from './audio.js';
+import { varianti } from './varianti.js';
 
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
@@ -118,6 +119,10 @@ export class PlatformManager {
   constructor(scene) {
     this.scene = scene;
     this.platforms = [];
+    if (this.bersaglioMesh) {
+      this.bersaglioMesh.count = 0;
+      this.bersaglioMesh.visible = false;
+    }
     this.highestY = 0;
     this.lastS = 3.0;
     this.worldTime = 0;
@@ -139,6 +144,25 @@ export class PlatformManager {
     this._tmpColorA = new THREE.Color();
     this._tmpColorB = new THREE.Color();
     this._tmpApproachTr = {};
+
+    // Bersaglio al centro delle piattaforme (Parte F4: 1 InstancedMesh, pool 24)
+    this.bersaglioGeo = new THREE.RingGeometry(0.24, 0.35, 20);
+    this.bersaglioGeo.rotateX(-Math.PI / 2);
+    this.bersaglioMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.bersaglioMesh = new THREE.InstancedMesh(this.bersaglioGeo, this.bersaglioMat, 24);
+    this.bersaglioMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.bersaglioMesh.frustumCulled = false;
+    this.bersaglioMesh.count = 0;
+    this.bersaglioMesh.visible = false;
+    this.scene.add(this.bersaglioMesh);
+    this._bersaglioDummy = new THREE.Object3D();
+    this._bersaglioTr = {};
   }
 
   setQuality(q) {
@@ -473,6 +497,10 @@ export class PlatformManager {
       this.disposeGroup(p.group);
     }
     this.platforms = [];
+    if (this.bersaglioMesh) {
+      this.bersaglioMesh.count = 0;
+      this.bersaglioMesh.visible = false;
+    }
     this.highestY = startY;
     const isCpStart = Boolean(startOptions?.isRest);
     const startW = isCpStart ? 4.2 : 5.0;
@@ -1459,6 +1487,31 @@ export class PlatformManager {
       this.approachSprite.visible = this.approachTimer > 0;
     } else if (this.approachSprite) {
       this.approachSprite.visible = false;
+    }
+
+    if (varianti.bersaglio && this.bersaglioMesh) {
+      const camY = cullBelowY + 24;
+      const principiante = (saveManager.data?.stats?.gamesPlayed || 0) < 10;
+      this.bersaglioMat.opacity = principiante ? 0.85 : 0.38;
+      let idx = 0;
+      for (let i = 0; i < this.platforms.length && idx < 24; i++) {
+        const p = this.platforms[i];
+        if (p.broken) continue;
+        if (p.type === 'awning' || p.type === 'fan') continue;
+        if (p.type === 'blink' && !p.solid) continue;
+        if (p.y < camY - 10 || p.y > camY + 18) continue;
+        const tr = getPerimeterTransformInto(p.s, 0.68, this._bersaglioTr);
+        this._bersaglioDummy.position.set(tr.x, p.y + p.topOffset + (p.isCorner ? 0.022 : 0.015), tr.z);
+        this._bersaglioDummy.rotation.set(0, tr.angle, 0);
+        this._bersaglioDummy.scale.setScalar(1);
+        this._bersaglioDummy.updateMatrix();
+        this.bersaglioMesh.setMatrixAt(idx++, this._bersaglioDummy.matrix);
+      }
+      this.bersaglioMesh.count = idx;
+      this.bersaglioMesh.visible = idx > 0;
+      if (idx > 0) this.bersaglioMesh.instanceMatrix.needsUpdate = true;
+    } else if (this.bersaglioMesh) {
+      this.bersaglioMesh.visible = false;
     }
   }
 

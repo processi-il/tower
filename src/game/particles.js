@@ -313,6 +313,8 @@ export class ParticleManager {
       col = Math.random() < 0.5 ? 0x22d3ee : 0xe879f9;
     } else if (trailId === 'gold') {
       col = 0xfacc15;
+    } else if (trailId === 'furia') {
+      col = Math.random() < 0.5 ? 0xf97316 : 0xfacc15;
     }
     this.spawnCube(
       tr.x + (Math.random() - 0.5) * 0.22,

@@ -15,6 +15,8 @@ import { SKINS } from './game/skins.js';
 import { BIOMES } from './game/biomes.js';
 import { TutorialOverlay } from './ui/tutorial.js';
 import { icon } from './ui/icons.js';
+import { traccia, svuota, aggiornaStatoAperture } from './game/telemetria.js';
+import { varianti } from './game/varianti.js';
 
 const canvas = document.getElementById('game-canvas');
 const ui = {
@@ -22,6 +24,7 @@ const ui = {
   loadingScreen: document.getElementById('loading-screen'),
   loadingBarFill: document.getElementById('loading-bar-fill'),
   speedLines: document.getElementById('speed-lines'),
+  minacciaBordo: document.getElementById('minaccia-bordo'),
   confettiLayer: document.getElementById('confetti-layer'),
   hud: document.getElementById('hud'),
   heightValue: document.getElementById('height-value'),
@@ -86,6 +89,10 @@ const ui = {
   finalMode: document.getElementById('final-mode'),
   retryBtn: document.getElementById('retry-btn'),
   gameoverHomeBtn: document.getElementById('gameover-home-btn'),
+  rapidaOverlay: document.getElementById('rapida-overlay'),
+  rapidaHeight: document.getElementById('rapida-height'),
+  rapidaRetryBtn: document.getElementById('rapida-retry-btn'),
+  rapidaHomeBtn: document.getElementById('rapida-home-btn'),
   shareBtn: document.getElementById('share-btn'),
   checkpointOverlay: document.getElementById('checkpoint-overlay'),
   checkpointTitle: document.getElementById('checkpoint-title'),
@@ -114,6 +121,7 @@ function injectIcons() {
   if (ui.modePrevBtn) ui.modePrevBtn.innerHTML = icon('chevronLeft');
   if (ui.modeNextBtn) ui.modeNextBtn.innerHTML = icon('chevronRight');
   if (ui.gameoverHomeBtn) ui.gameoverHomeBtn.innerHTML = icon('home');
+if (ui.rapidaHomeBtn) ui.rapidaHomeBtn.innerHTML = icon('home');
   if (ui.shareBtn) ui.shareBtn.innerHTML = icon('share');
   if (ui.pauseRestartBtn) ui.pauseRestartBtn.innerHTML = icon('retry');
   if (ui.resumeBtn) ui.resumeBtn.innerHTML = icon('play');
@@ -165,6 +173,13 @@ const tutorial = new TutorialOverlay(ui.tutorialOverlay);
 
 let toastTimer = null;
 function showToast(msg) {
+  if (
+    varianti.avvisiCompatti &&
+    (game.state === 'playing' || game.state === 'countdown' || game.state === 'dying')
+  ) {
+    game.accodaAvviso('Avviso', msg, 1, 'avviso');
+    return;
+  }
   if (!ui.toastBanner) return;
   ui.toastBanner.textContent = msg;
   ui.toastBanner.classList.remove('hidden');
@@ -314,6 +329,7 @@ let chestOpenerInstance = null;
 async function openChestFlow(slotIndex, useCoins = false) {
   const loot = openChestSlot(slotIndex, useCoins);
   if (!loot) return;
+  traccia('baule_aperto', { tipo: loot.chestType });
   if (!chestOpenerInstance) {
     const { ChestOpener } = await import('./ui/chestOpener.js');
     chestOpenerInstance = new ChestOpener(game, () => {
@@ -383,6 +399,10 @@ ui.homeTapZone?.addEventListener('keydown', (e) => {
 
 ui.retryBtn?.addEventListener('click', () => {
   if (performance.now() - game.gameOverTimestamp < 600) return;
+  traccia('riprova', {
+    da: 'scheda',
+    msDallaMorte: Math.max(0, Math.round(performance.now() - (game.gameOverTimestamp || performance.now()))),
+  });
   if (lastRunSummary?.gameMode === 'daily' || game.gameMode === 'daily') {
     const today = getTodayKey(0);
     const seed = dateToSeed('daily_' + today);
@@ -395,6 +415,35 @@ ui.retryBtn?.addEventListener('click', () => {
 
 ui.gameoverHomeBtn?.addEventListener('click', () => {
   game.goToHome();
+});
+
+function riprovaRapida() {
+  if (game.state !== 'gameover') return;
+  if (performance.now() - (game.rapidaShownAt || 0) < 250) return;
+  traccia('riprova', {
+    da: 'rapida',
+    msDallaMorte: Math.max(0, Math.round(performance.now() - (game.gameOverTimestamp || performance.now()))),
+  });
+  startPlay(false);
+}
+
+ui.rapidaHomeBtn?.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+});
+ui.rapidaHomeBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  game.goToHome();
+});
+ui.rapidaOverlay?.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('#rapida-home-btn')) return;
+  e.preventDefault();
+  riprovaRapida();
+});
+ui.rapidaRetryBtn?.addEventListener('keydown', (e) => {
+  if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR') {
+    e.preventDefault();
+    riprovaRapida();
+  }
 });
 
 ui.gameoverDetailsToggle?.addEventListener('click', () => {
@@ -410,7 +459,7 @@ ui.shareBtn?.addEventListener('click', async () => {
   const { shareRunResult } = await import('./ui/share.js');
   const biome = BIOMES.find((b) => b.id === lastRunSummary.biomeId)?.name || 'Torre';
   const skin = SKINS.find((s) => s.id === saveManager.data.collection.equippedSkin)?.name || 'Scalatore';
-  shareRunResult({
+  const esito = await shareRunResult({
     meters: lastRunSummary.meters,
     score: lastRunSummary.score,
     biomeName: biome,
@@ -418,6 +467,7 @@ ui.shareBtn?.addEventListener('click', async () => {
     isDaily: lastRunSummary.gameMode === 'daily',
     seed: lastRunSummary.gameMode === 'daily' ? dateToSeed('daily_' + getTodayKey(0)) : null,
   });
+  if (esito) traccia('condivisione', { esito });
 });
 
 ui.pauseBtn?.addEventListener('click', () => {
@@ -440,9 +490,13 @@ ui.pauseSettingsBtn?.addEventListener('click', () => {
   openModal('settings');
 });
 
-ui.debugZoneBtn?.addEventListener('click', () => {
-  game.cycleDebugBiome();
-});
+if (import.meta.env.DEV) {
+  ui.debugZoneBtn?.addEventListener('click', () => {
+    game.cycleDebugBiome();
+  });
+} else {
+  ui.debugZoneBtn?.remove();
+}
 
 ui.checkpointPayBtn?.addEventListener('click', () => {
   game.acceptCheckpointContinue();
@@ -451,7 +505,13 @@ ui.checkpointSkipBtn?.addEventListener('click', () => {
   game.declineCheckpointContinue();
 });
 
-// Gestore unico di Esc a priorità: pannello in cima -> baule -> pausa/ripresa
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.code !== 'KeyR') return;
+  if (game.state === 'gameover' && ui.rapidaOverlay && !ui.rapidaOverlay.classList.contains('hidden')) {
+    e.preventDefault();
+    riprovaRapida();
+  }
+});
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || e.repeat) return;
   const modalOverlay = document.getElementById('modal-overlay');
@@ -467,6 +527,11 @@ window.addEventListener('keydown', (e) => {
     } else {
       chestOpenerInstance.jumpToSummary();
     }
+    return;
+  }
+  if (game.state === 'gameover' && ui.rapidaOverlay && !ui.rapidaOverlay.classList.contains('hidden')) {
+    e.preventDefault();
+    game.goToHome();
     return;
   }
   if (game.state === 'playing') {
@@ -611,6 +676,66 @@ game.onRunFinished = (summary) => {
 // Primo avvio (C8): logo <= 1.5s -> direttamente in partita con tutorial
 const isFirstRun = !saveManager.data.settings.tutorialDone && saveManager.data.stats.gamesPlayed === 0;
 
+// Telemetria: evento apertura, errori (max 5/sessione) e invio su pagina nascosta
+{
+  const ap = aggiornaStatoAperture();
+  const s = saveManager.data.settings;
+  const w = window.innerWidth || 375;
+  const fasciaSchermo = w < 360 ? '<360' : w <= 413 ? '360-413' : w <= 767 ? '414-767' : '>=768';
+  traccia('apertura', {
+    primaApertura: ap.primaApertura,
+    giorniDallaPrimaApertura: ap.giorniDallaPrimaApertura,
+    primaAperturaDelGiorno: ap.primaAperturaDelGiorno,
+    qualita: s.graphicsQuality || 'medium',
+    touch: 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0,
+    pwa: Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone),
+    lingua: (navigator.language || 'it').slice(0, 2).toLowerCase(),
+    larghezzaSchermo: fasciaSchermo,
+    riduciMovimento: Boolean(s.reducedMotion),
+    riduciLampeggi: Boolean(s.reducedFlashes),
+    testoGrande: Boolean(s.largeText),
+    hudGrande: s.hudSize === 'large',
+    aiutoSalto: Boolean(s.jumpAssist),
+    daltonismo: Boolean(s.colorblindMode),
+    segnaliVisiviSuoni: Boolean(s.visualSoundCues),
+    gameSpeed: s.gameSpeed || 1,
+  });
+}
+
+let erroriTracciati = 0;
+function estraiOrigineErrore(err, filename, lineno) {
+  if (filename) {
+    const file = String(filename).split('/').pop().split('?')[0];
+    return `${file}:${lineno || 0}`.slice(0, 80);
+  }
+  const stack = err?.stack;
+  if (typeof stack === 'string') {
+    const m = stack.match(/([^/\s()]+\.js[^:\s)]*):(\d+)/);
+    if (m) return `${m[1]}:${m[2]}`.slice(0, 80);
+  }
+  return 'sconosciuta';
+}
+window.addEventListener('error', (e) => {
+  if (erroriTracciati >= 5) return;
+  erroriTracciati += 1;
+  traccia('errore', {
+    messaggio: String(e.message || e.error?.message || 'Errore').slice(0, 200),
+    origine: estraiOrigineErrore(e.error, e.filename, e.lineno),
+  });
+});
+window.addEventListener('unhandledrejection', (e) => {
+  if (erroriTracciati >= 5) return;
+  erroriTracciati += 1;
+  const r = e.reason;
+  traccia('errore', {
+    messaggio: String(r?.message || r || 'Promise rifiutata').slice(0, 200),
+    origine: estraiOrigineErrore(r, '', 0),
+  });
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) svuota();
+});
+
 if (ui.loadingBarFill) ui.loadingBarFill.style.width = '100%';
 setTimeout(() => {
   ui.loadingScreen?.classList.add('hidden');
@@ -656,6 +781,7 @@ game.onFrameTick = (now, dt) => {
     tutorialTickState.vy = game.player.vy;
     tutorialTickState.nearCorner = game.isNearCorner(game.player.s);
     tutorial.update(dt, tutorialTickState);
+    game.tutorialActive = tutorial.active;
 
     // Ignora i primi 8 secondi di partita
     if (game.runElapsed < 8) {

@@ -116,6 +116,11 @@ function defaultSaveData() {
       suddendeath: [],
       zen: [],
     },
+    telemetria: {
+      attiva: true,
+      primaApertura: '',
+      ultimoGiornoAperto: '',
+    },
   };
 }
 

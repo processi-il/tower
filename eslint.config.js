@@ -44,6 +44,8 @@ export default [
         Float32Array: 'readonly',
         Int32Array: 'readonly',
         ArrayBuffer: 'readonly',
+        fetch: 'readonly',
+        __VERSIONE__: 'readonly',
       },
     },
     rules: {

@@ -2,6 +2,7 @@
 
 import { saveManager } from '../game/save.js';
 import { shortestSDiff } from '../game/towerMath.js';
+import { traccia } from '../game/telemetria.js';
 
 function isTouchDevice() {
   return (
@@ -58,6 +59,7 @@ export class TutorialOverlay {
         this.maxDistMoved = Math.max(this.maxDistMoved, Math.abs(shortestSDiff(this.startS, s)));
       }
       if (this.maxDistMoved >= 1.0) {
+        traccia('tutorial_passo', { passo: 1, secondi: Number(this.timer.toFixed(1)) });
         this.step = 1;
         this.timer = 0;
         this.el?.classList.add('hidden');
@@ -70,6 +72,7 @@ export class TutorialOverlay {
           this.el?.classList.remove('hidden');
         }
         if (this.timer >= 2.2) {
+          traccia('tutorial_passo', { passo: 2, secondi: Number(this.timer.toFixed(1)) });
           this.step = 2;
           this.timer = 0;
           this.waitingCorner = true;
@@ -85,6 +88,7 @@ export class TutorialOverlay {
           this.el?.classList.remove('hidden');
         }
       } else if (this.timer >= 3.2) {
+        traccia('tutorial_passo', { passo: 3, secondi: Number(this.timer.toFixed(1)) });
         this.skip();
       }
     }
