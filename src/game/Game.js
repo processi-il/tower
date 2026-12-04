@@ -9,7 +9,7 @@ import { applySkinToRig } from './skins.js';
 import { getPerimeterTransform, shortestSDiff, wrapS, FACE_WIDTH, PERIMETER, TOWER_HALF } from './towerMath.js';
 import { sound } from './audio.js';
 import { icon } from '../ui/icons.js';
-import { openDialogFocus, closeDialogFocus } from '../ui/a11yDialog.js';
+import { openDialogFocus, closeDialogFocus, resetDialogStack, getDialogStackIds } from '../ui/a11yDialog.js';
 import { ParticleManager } from './particles.js';
 import { CollectibleManager, POWERUP_INFO } from './collectibles.js';
 import {
@@ -346,7 +346,7 @@ export class Game {
     this.streakSpawnTimer = 0;
     this.particleManager.reset();
     if (this.ui.speedLines) this.ui.speedLines.style.opacity = '0';
-    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
+    this.chiudiTuttiGliOverlay();
     if (this.ui.powerupBadge) this.ui.powerupBadge.classList.add('hidden');
     if (this.ui.comboPill) this.ui.comboPill.classList.add('hidden');
     if (this.playerMesh) this.playerMesh.visible = true;
@@ -434,6 +434,15 @@ export class Game {
     saveManager.save();
   }
 
+  chiudiTuttiGliOverlay() {
+    for (const el of [this.ui.pauseOverlay, this.ui.gameoverOverlay, this.ui.checkpointOverlay]) {
+      if (el) {
+        el.classList.add('hidden');
+        closeDialogFocus(el);
+      }
+    }
+  }
+
   cycleDebugBiome() {
     this.isDebugRun = true;
     const idx = BIOMES.findIndex((b) => b.id === this.currentBiomeId);
@@ -443,10 +452,8 @@ export class Game {
     this.collectibleManager.setFlagsVisible(true);
     this.resumeCountdown = 0;
     if (this.ui.homeScreen) this.ui.homeScreen.classList.add('hidden');
-    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
-    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    this.chiudiTuttiGliOverlay();
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
-    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
     if (this.ui.tutorialOverlay) this.ui.tutorialOverlay.classList.add('hidden');
     if (this.ui.hud) this.ui.hud.classList.remove('hidden');
     this.visitedBiomes.add(nextBiome.id);
@@ -483,10 +490,7 @@ export class Game {
     this.state = 'countdown';
     this.resumeCountdown = 3.0;
     this.lastTime = performance.now();
-    if (this.ui.pauseOverlay) {
-      this.ui.pauseOverlay.classList.add('hidden');
-      closeDialogFocus(this.ui.pauseOverlay);
-    }
+    this.chiudiTuttiGliOverlay();
     if (this.ui.countdownBadge) {
       this.ui.countdownBadge.textContent = '3';
       this.ui.countdownBadge.classList.remove('hidden');
@@ -494,6 +498,7 @@ export class Game {
   }
 
   start(modeOverride = null, seedOverride = null) {
+    resetDialogStack();
     sound.ensureContext();
     if (modeOverride) this.gameMode = modeOverride;
     this.forcedSeed = seedOverride;
@@ -526,10 +531,8 @@ export class Game {
     this.collectibleManager.setFlagsVisible(true);
     this.resumeCountdown = 0;
     if (this.ui.homeScreen) this.ui.homeScreen.classList.add('hidden');
-    if (this.ui.gameoverOverlay) this.ui.gameoverOverlay.classList.add('hidden');
-    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    this.chiudiTuttiGliOverlay();
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
-    if (this.ui.checkpointOverlay) this.ui.checkpointOverlay.classList.add('hidden');
     if (this.ui.confettiLayer) this.ui.confettiLayer.classList.add('hidden');
     this.ui.hud.classList.remove('hidden');
   }
@@ -542,18 +545,7 @@ export class Game {
     this.collectibleManager.setFlagsVisible(false);
     this.resetWorld(0);
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
-    if (this.ui.pauseOverlay) {
-      this.ui.pauseOverlay.classList.add('hidden');
-      closeDialogFocus(this.ui.pauseOverlay);
-    }
-    if (this.ui.gameoverOverlay) {
-      this.ui.gameoverOverlay.classList.add('hidden');
-      closeDialogFocus(this.ui.gameoverOverlay);
-    }
-    if (this.ui.checkpointOverlay) {
-      this.ui.checkpointOverlay.classList.add('hidden');
-      closeDialogFocus(this.ui.checkpointOverlay);
-    }
+    this.chiudiTuttiGliOverlay();
     if (this.ui.zoneBanner) this.ui.zoneBanner.classList.add('hidden');
     if (this.ui.windBadge) this.ui.windBadge.classList.add('hidden');
     if (this.ui.hazardEdgeBadge) this.ui.hazardEdgeBadge.classList.add('hidden');
@@ -596,10 +588,7 @@ export class Game {
     if (this.state !== 'checkpoint_offer' || !this.lastCheckpoint) return;
     if (!spendCoins(CHECKPOINT_COST)) return;
     this.checkpointUsed = true;
-    if (this.ui.checkpointOverlay) {
-      this.ui.checkpointOverlay.classList.add('hidden');
-      closeDialogFocus(this.ui.checkpointOverlay);
-    }
+    this.chiudiTuttiGliOverlay();
     this.lives = Math.min(this.maxLives, 2);
     this.combo = 0;
     this.lastComboPlatId = null;
@@ -644,10 +633,7 @@ export class Game {
 
   declineCheckpointContinue() {
     if (this.state !== 'checkpoint_offer') return;
-    if (this.ui.checkpointOverlay) {
-      this.ui.checkpointOverlay.classList.add('hidden');
-      closeDialogFocus(this.ui.checkpointOverlay);
-    }
+    this.chiudiTuttiGliOverlay();
     const reason = this.pendingCheckpointReason || {};
     this.checkpointUsed = true;
     this.gameOver(reason.title, reason.desc);
@@ -960,6 +946,14 @@ export class Game {
       }
       this.ui.thumbIndicator.classList.remove('hidden');
     };
+
+    if (import.meta.env.DEV) {
+      window.addEventListener('pointerdown', () => {
+        if (this.state === 'playing' && this.canvas.inert) {
+          console.error('[a11y] canvas.inert è true durante playing! Pila dialoghi:', getDialogStackIds());
+        }
+      });
+    }
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.state !== 'playing') return;

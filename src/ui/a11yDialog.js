@@ -78,3 +78,22 @@ export function closeDialogFocus(dialogEl) {
     requestAnimationFrame(() => entry.prevFocus.focus({ preventScroll: true }));
   }
 }
+
+export function resetDialogStack() {
+  while (dialogStack.length > 0) {
+    const entry = dialogStack.pop();
+    if (entry?.dialogEl && entry.onKeyDown) {
+      entry.dialogEl.removeEventListener('keydown', entry.onKeyDown);
+    }
+  }
+  const shell = document.getElementById('game-shell');
+  if (shell) {
+    for (const child of shell.children) {
+      child.inert = false;
+    }
+  }
+}
+
+export function getDialogStackIds() {
+  return dialogStack.map((d) => d.dialogEl?.id || '(senza id)');
+}
