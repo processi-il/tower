@@ -484,7 +484,6 @@ export function openChestSlot(slotIndex, useCoins = false) {
 
   // Libera slot e sposta eventuale baule in coda
   ch.slots[slotIndex] = ch.queue.length > 0 ? ch.queue.shift() : null;
-  fillInfiniteTestSlots(ch);
   if (getUnlockingSlotIndex() === -1) {
     const nextToUnlock = ch.slots.find((s) => s && !isChestReady(s));
     if (nextToUnlock) nextToUnlock.unlocking = true;
