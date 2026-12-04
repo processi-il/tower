@@ -205,7 +205,8 @@ export class HazardManager {
     warnRing.position.set(warnTr.x, cameraY + 5.0, warnTr.z);
     warnRing.rotation.y = warnTr.angle;
     this.scene.add(warnRing);
-    sound.hazardWarn();
+    const pan = Math.max(-1, Math.min(1, shortestSDiff(playerS, s) / 3.0));
+    sound.hazardWarn(pan);
 
     const group = this.buildFallingMesh(biomeId);
     group.visible = false;
@@ -387,6 +388,7 @@ export class HazardManager {
             if (!player.alRiparo) {
               hitKind = 'falling';
             }
+            sound.fallingImpact(biomeId);
             onShieldShatter?.(h.s, h.y);
             this.disposeHazard(h);
             this.hazards.splice(i, 1);
@@ -403,7 +405,7 @@ export class HazardManager {
               Math.abs(dsBar) < 3.4 ||
               (Math.sign(dsBar) === player.facing && Math.abs(dsBar) < 7.5);
             if (sameOrNextFace) {
-              sound.hazardWarn();
+              sound.barricadeWarn();
             }
           } else {
             continue;
@@ -426,6 +428,9 @@ export class HazardManager {
           h.barMat.transparent = false;
           h.barMat.opacity = 1.0;
           h.barMat.emissiveIntensity = h.baseEmissiveIntensity;
+          if (Math.abs(h.y - player.y) < 10) {
+            sound.barricadeActivate();
+          }
         }
         const ds = Math.abs(shortestSDiff(player.s, h.s));
         const dy = Math.abs(player.y + 0.45 - h.y);
@@ -441,7 +446,7 @@ export class HazardManager {
           if (h.y - player.y < 8.5) {
             h.warnState = 'warning';
             h.warnTime = 1.5;
-            sound.hazardWarn();
+            sound.giantWarn();
           }
           continue;
         }
@@ -460,6 +465,8 @@ export class HazardManager {
             h.barMat.transparent = false;
             h.barMat.opacity = 1.0;
             h.barMat.emissiveIntensity = 0.45;
+            const pan = Math.max(-1, Math.min(1, shortestSDiff(player.s, h.s) / 4.0));
+            sound.giantWhoosh(pan);
           }
           continue;
         }

@@ -1,6 +1,7 @@
 // Pannello Debug (?debug=1) — non tocca il pulsante FASE esistente
 import { awardChest, ensureChestState, CHEST_TYPES } from '../game/chests.js';
 import { saveManager } from '../game/save.js';
+import { sound } from '../game/audio.js';
 
 export function initDebugPanel(game) {
   if (!import.meta.env.DEV) return null;
@@ -35,7 +36,9 @@ export function initDebugPanel(game) {
       <button id="dbg-chest-complete">Completa sblocco</button>
       <button id="dbg-chest-fill">Riempi slot con bauli pronti</button>
       <button id="dbg-chest-reset">Azzera bauli</button>
+      <button id="dbg-sounds-toggle">🔊 Suoni</button>
     </div>
+    <div id="dbg-sounds-box" style="display:none;max-height:180px;overflow-y:auto;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.2);"></div>
   `;
   document.getElementById('game-shell')?.appendChild(panel);
 
@@ -120,6 +123,109 @@ export function initDebugPanel(game) {
     saveManager.save();
     game.onReturnHome?.();
     game.onShowToast?.('Debug: bauli azzerati');
+  });
+
+  const soundsBox = panel.querySelector('#dbg-sounds-box');
+  panel.querySelector('#dbg-sounds-toggle')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (!soundsBox) return;
+    const isOpen = soundsBox.style.display !== 'none';
+    soundsBox.style.display = isOpen ? 'none' : 'block';
+    if (!soundsBox.dataset.built) {
+      soundsBox.dataset.built = '1';
+      const sfxList = [
+        ['Salto', () => sound.jump(false)],
+        ['Atterraggio pietra', () => sound.land('balcony', 'balconies')],
+        ['Atterraggio stoffa', () => sound.land('awning', 'awnings')],
+        ['Atterraggio metallo', () => sound.land('moving', 'industrial')],
+        ['Atterraggio vetro', () => sound.land('ice_glass', 'stratosphere')],
+        ['Perfetto ×3', () => sound.perfectNote(3, 'balconies')],
+        ['Traguardo combo', () => sound.comboMilestone()],
+        ['Calcio spigolo', () => sound.wallKick()],
+        ['Tenda', () => sound.bounce()],
+        ['Ventola', () => sound.fan()],
+        ['Tenda fragile', () => sound.crack()],
+        ['Blink avviso', () => sound.blinkWarn()],
+        ['Blink off', () => sound.blinkOff()],
+        ['Moneta', () => sound.coin()],
+        ['Cuore', () => sound.heart()],
+        ['Magnete', () => sound.magnet()],
+        ['Scudo +', () => sound.shieldPickup()],
+        ['Scudo rotto', () => sound.shieldBreak()],
+        ['Razzo start', () => sound.rocketStart()],
+        ['Razzo fine', () => sound.rocketEnd()],
+        ['Slowmo start', () => sound.slowmoStart()],
+        ['Slowmo fine', () => sound.slowmoEnd()],
+        ['Caduta avviso ←', () => sound.hazardWarn(-0.8)],
+        ['Caduta avviso →', () => sound.hazardWarn(0.8)],
+        ['Impatto vaso', () => sound.fallingImpact('balconies')],
+        ['Impatto legno', () => sound.fallingImpact('awnings')],
+        ['Impatto metallo', () => sound.fallingImpact('industrial')],
+        ['Rifugio blocca', () => sound.refugeBlock()],
+        ['Rifugio entra', () => sound.refugeEnter()],
+        ['Rifugio esci', () => sound.refugeExit()],
+        ['Barricata avviso', () => sound.barricadeWarn()],
+        ['Barricata attiva', () => sound.barricadeActivate()],
+        ['Trave avviso', () => sound.giantWarn()],
+        ['Trave whoosh', () => sound.giantWhoosh(0.5)],
+        ['Vento avviso', () => sound.windWarn()],
+        ['Vento raffica', () => sound.windGust()],
+        ['Lava', () => sound.lavaTick(0.8)],
+        ['Colpo', () => sound.hit()],
+        ['Battito 1 vita', () => sound.heartbeatTick()],
+        ['Cambio bioma', () => sound.zoneUp('neon')],
+        ['Checkpoint', () => sound.checkpointReached()],
+        ['Continua CP', () => sound.checkpointContinue()],
+        ['Giardino', () => sound.gardenEnter()],
+        ['Baule visto', () => sound.chestSpotted()],
+        ['Baule preso', () => sound.chestCollected()],
+        ['Nuovo record', () => sound.newRecord()],
+        ['3-2-1', () => sound.countdownBeep(false)],
+        ['Via!', () => sound.countdownBeep(true)],
+        ['Pausa', () => sound.pauseSound()],
+        ['Ripresa', () => sound.resumeSound()],
+        ['Game Over', () => sound.gameOver()],
+        ['UI click', () => sound.uiClick()],
+        ['Acquisto', () => sound.shopBuy()],
+        ['Monete insuff.', () => sound.shopFail()],
+        ['Skin', () => sound.equipSkin()],
+        ['Missione', () => sound.missionComplete()],
+        ['Traguardo', () => sound.achievementUnlock()],
+        ['Giornaliero', () => sound.dailyReward()],
+        ['Baule rimbalzo', () => sound.chestBounce()],
+        ['Baule carica', () => sound.chestCharge(2)],
+        ['Baule scoppia', () => sound.chestBurst()],
+        ['Baule Leggendario', () => sound.chestReveal('leggendario')],
+      ];
+      const musicList = [
+        ['🎵 Home', () => sound.setMusicState({ mode: 'home' })],
+        ['🎵 Balconi S1', () => sound.setMusicState({ mode: 'playing', biomeId: 'balconies', layer: 1 })],
+        ['🎵 Balconi S2', () => sound.setMusicState({ mode: 'playing', biomeId: 'balconies', layer: 2 })],
+        ['🎵 Balconi S3', () => sound.setMusicState({ mode: 'playing', biomeId: 'balconies', layer: 3 })],
+        ['🎵 Tende', () => sound.setMusicState({ mode: 'playing', biomeId: 'awnings', layer: 3 })],
+        ['🎵 Cantiere', () => sound.setMusicState({ mode: 'playing', biomeId: 'industrial', layer: 3 })],
+        ['🎵 Grattacielo', () => sound.setMusicState({ mode: 'playing', biomeId: 'neon', layer: 3 })],
+        ['🎵 Stratosfera', () => sound.setMusicState({ mode: 'playing', biomeId: 'stratosphere', layer: 3 })],
+        ['🎵 Tempesta', () => sound.setMusicState({ mode: 'playing', biomeId: 'storm', layer: 3 })],
+        ['🎵 Vulcano', () => sound.setMusicState({ mode: 'playing', biomeId: 'volcano', layer: 3 })],
+        ['🎵 Giardino', () => sound.setMusicState({ mode: 'playing', biomeId: 'garden', layer: 3 })],
+        ['🎵 Pausa', () => sound.setMusicState({ mode: 'paused' })],
+        ['🎵 Stop', () => sound.setMusicState({ mode: 'off' })],
+      ];
+      const all = [...musicList, ...sfxList];
+      soundsBox.className = 'dbg-actions';
+      for (const [label, fn] of all) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          b.blur();
+          sound.ensureContext();
+          fn();
+        });
+        soundsBox.appendChild(b);
+      }
+    }
   });
 
   const statsEl = panel.querySelector('#dbg-stats');

@@ -206,6 +206,7 @@ export class ChestOpener {
     this.camera.aspect = this.game.camera?.aspect || 9 / 16;
     this.camera.updateProjectionMatrix();
 
+    sound.setMusicState({ mode: 'chest' });
     this.game.customSceneOverride = {
       scene: this.scene,
       camera: this.camera,
@@ -414,6 +415,7 @@ export class ChestOpener {
     }
     this._hiddenScreens = [];
     this.game.customSceneOverride = null;
+    sound.setMusicState({ mode: this.game.state === 'menu' ? 'home' : 'off' });
     this.disposeChestModel();
     this.clearParticles();
     this.overlay.classList.add('hidden');

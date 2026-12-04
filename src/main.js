@@ -139,6 +139,7 @@ function toggleMute() {
 }
 
 sound.setVolumes(saveManager.data.settings.sfxVolume, saveManager.data.settings.musicVolume);
+sound.setUiEnabled(saveManager.data.settings.uiSfxEnabled !== false);
 sound.setMuted(saveManager.data.settings.muted);
 syncMuteUI();
 

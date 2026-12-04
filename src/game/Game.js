@@ -494,7 +494,8 @@ export class Game {
     this.state = 'paused';
     this.resumeCountdown = 0;
     this.clearInputs();
-    sound.setMusicState({ playing: false });
+    sound.pauseSound();
+    sound.setMusicState({ mode: 'paused' });
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
     if (this.ui.pauseOverlay) {
       this.ui.pauseOverlay.classList.remove('hidden');
@@ -507,6 +508,9 @@ export class Game {
     this.state = 'countdown';
     this.resumeCountdown = 3.0;
     this.lastTime = performance.now();
+    this.lastCountdownSec = 3;
+    sound.resumeSound();
+    sound.countdownBeep(false);
     this.chiudiTuttiGliOverlay();
     if (this.ui.countdownBadge) {
       this.ui.countdownBadge.textContent = '3';
@@ -556,7 +560,7 @@ export class Game {
 
   goToHome() {
     this.finalizeAbandonedRun();
-    sound.setMusicState({ playing: false });
+    sound.setMusicState({ mode: 'home' });
     this.clearInputs();
     this.state = 'menu';
     this.collectibleManager.setFlagsVisible(false);
@@ -577,7 +581,8 @@ export class Game {
     this.state = 'checkpoint_offer';
     this.pendingCheckpointReason = { title, desc };
     this.clearInputs();
-    sound.setMusicState({ playing: false });
+    sound.pauseSound();
+    sound.setMusicState({ mode: 'paused' });
     if (this.ui.checkpointTitle) {
       const cpMeters = Math.max(50, Math.round(this.lastCheckpoint.y / 50) * 50);
       this.ui.checkpointTitle.textContent = `CONTINUA DA ${cpMeters} m?`;
@@ -655,7 +660,7 @@ export class Game {
     this.syncPlayerMesh(0.016);
     this.updateCamera(0.016, true);
     this.updateHUD();
-    sound.powerup();
+    sound.checkpointContinue();
   }
 
   declineCheckpointContinue() {
@@ -683,7 +688,8 @@ export class Game {
     this.deathTimer = 0.6;
     this.pendingGameOver = { title, desc };
     this.clearInputs();
-    sound.setMusicState({ playing: false });
+    sound.pauseSound();
+    sound.setMusicState({ mode: 'paused' });
     this.player.vy = 6.5;
     this.player.grounded = false;
     this.player.spin = Math.PI * 4;
@@ -1075,22 +1081,28 @@ export class Game {
   }
 
   activatePowerup(type) {
-    sound.powerup();
     if (type === 'heart') {
+      sound.heart();
       this.lives = Math.min(this.maxLives, this.lives + 1);
       this.updateHUD();
     } else if (type === 'magnet') {
+      sound.magnet();
       this.powerups.magnet = getMagnetDuration();
     } else if (type === 'shield') {
+      sound.shieldPickup();
       this.powerups.shield = getShieldDuration();
     } else if (type === 'rocket') {
+      sound.rocketStart();
       this.powerups.rocket = 2.6;
       this.player.rocketProtected = true;
       this.rocketTarget = null;
       this.rocketTargetSearched = false;
       this.fovBoost = 6.0;
     } else if (type === 'slowmo') {
+      sound.slowmoStart();
       this.powerups.slowmo = 5.0;
+    } else {
+      sound.powerup();
     }
   }
 
@@ -1135,7 +1147,7 @@ export class Game {
         this.scene.fog.color.set(biome.skyBottom);
       } else if (this.state === 'playing' && !this.visitedBiomes.has(biome.id)) {
         this.visitedBiomes.add(biome.id);
-        sound.zoneUp();
+        sound.zoneUp(biome.id);
         this.ui.zoneBannerTitle.textContent = biome.bannerTitle;
         this.ui.zoneBannerHint.textContent = biome.hint;
         this.ui.zoneBanner.classList.remove('hidden');
@@ -1442,7 +1454,7 @@ export class Game {
                 this.maxCombo = Math.max(this.maxCombo, this.combo);
                 this.comboBonus += 15 * this.combo;
                 this.particleManager.spawnLandingDust(p.s, platTop, 'perfect');
-                sound.perfectNote(this.combo);
+                sound.perfectNote(this.combo, currentBiome.id);
                 if (this.combo >= 2 && this.ui.comboCallout) {
                   const isMilestone = this.combo === 5 || this.combo === 10 || this.combo === 20;
                   this.ui.comboCallout.textContent = isMilestone ? `PERFETTO ×${this.combo}!` : `×${this.combo}!`;
@@ -1469,7 +1481,7 @@ export class Game {
                 this.triggerShake(0.16, 0.12);
                 sound.crack();
               } else if (!isPerfect) {
-                sound.land();
+                sound.land(plat.type, currentBiome.id);
               }
               // Salto immediato all'atterraggio (anche sul Rifugio)
               p.vy = JUMP_VEL;
@@ -1505,11 +1517,14 @@ export class Game {
         p.y <= rp.y + rp.topOffset + 3.4
     );
     if (p.alRiparo && !wasAlRiparo) {
+      sound.refugeEnter();
       if (!saveManager.data.settings.refugeTutorialSeen) {
         saveManager.data.settings.refugeTutorialSeen = true;
         saveManager.save();
         this.onShowToast?.("Rifugio: qui niente colpi dall'alto", 2600);
       }
+    } else if (!p.alRiparo && wasAlRiparo) {
+      sound.refugeExit();
     }
 
     // Track max height
@@ -1615,6 +1630,7 @@ export class Game {
 
     this.platformManager.convertToLandingPad(best);
     this.rocketTarget = best;
+    sound.rocketEnd();
   }
 
   isBarricadePosValid(s, y, face) {
@@ -1826,6 +1842,9 @@ export class Game {
         const k = POWERUP_KEYS[i];
         if (this.powerups[k] > 0) {
           this.powerups[k] = Math.max(0, this.powerups[k] - dt);
+          if (k === 'slowmo' && this.powerups[k] === 0) {
+            sound.slowmoEnd();
+          }
         }
       }
       if (this.ui.powerupBadge) {
@@ -1892,7 +1911,7 @@ export class Game {
               this.isBeginnerRun,
               (hS, domeTop) => {
                 this.particleManager.spawnFragileFragments(hS, domeTop);
-                sound.coin?.(1.3);
+                sound.refugeBlock();
               }
             );
       this.syncPlayerMesh(dt);
@@ -1915,12 +1934,12 @@ export class Game {
       }
       if (picked.checkpoint) {
         this.lastCheckpoint = picked.checkpoint;
-        sound.zoneUp();
+        sound.checkpointReached();
         const cpMeters = Math.max(50, Math.round(picked.checkpoint.y / 50) * 50);
         this.onShowToast?.(`Checkpoint ${cpMeters} m!`, 1500);
       }
       if (picked.towerChestSpotted) {
-        sound.powerup();
+        sound.chestSpotted();
         this.onShowToast?.('Baule avvistato sulla torre!', 1800);
       }
       if (picked.towerChest) {
@@ -1928,7 +1947,7 @@ export class Game {
         if (!this.isDebugRun && this.gameMode !== 'zen') {
           awardChest(picked.towerChest);
         }
-        sound.powerup();
+        sound.chestCollected();
         if (typeof this.onTowerChestCollected === 'function') {
           this.onTowerChestCollected(picked.towerChest, CHEST_TYPES[picked.towerChest]?.shortName || 'Baule');
         }
@@ -2093,7 +2112,7 @@ export class Game {
         this.gardenTriggered = true;
         this.gardenTimer = 20.0;
         this.visitedBiomes.add('garden');
-        sound.zoneUp();
+        sound.gardenEnter();
         this.ui.zoneBannerTitle.textContent = GARDEN_BIOME.bannerTitle;
         this.ui.zoneBannerHint.textContent = GARDEN_BIOME.hint;
         this.ui.zoneBanner.classList.remove('hidden');
@@ -2121,16 +2140,40 @@ export class Game {
         }
         if (this.player.y <= this.lavaY + 0.3) {
           this.gameOver('LAVA!', 'La lava ti ha raggiunto nel cuore del vulcano!');
+        } else {
+          const prox = Math.max(0, Math.min(1, 1 - (this.player.y - this.lavaY) / 6.0));
+          if (prox > 0.2) sound.lavaTick(prox);
         }
       } else if (this.lavaMesh) {
         this.lavaMesh.visible = false;
       }
 
-      this.applyBiomeVisuals(Math.max(0, Math.floor(this.player.y)), dt);
+      if (this.lives === 1 && this.maxLives > 1 && this.gameMode !== 'zen') {
+        sound.heartbeatTick();
+      }
+
+      const hMeters = Math.max(0, Math.floor(this.player.y));
+      const nearRecord = this.bestMeters > 20 && hMeters >= this.bestMeters - 10 && hMeters <= this.bestMeters;
+      const musicLayer =
+        this.combo >= 5 || this.powerups.rocket > 0 || nearRecord
+          ? 3
+          : this.player.y > 4 || this.totalLandings >= 2
+            ? 2
+            : 1;
+      const hasTension =
+        this.hazardManager.windActive > 0 ||
+        this.hazardManager.windWarn > 0 ||
+        this.currentBiomeId === 'volcano';
+
+      this.applyBiomeVisuals(hMeters, dt);
       sound.setMusicState({
-        playing: this.state === 'playing',
+        mode: 'playing',
         biomeId: this.currentBiomeId,
-        heightMeters: Math.max(0, Math.floor(this.player.y)),
+        heightMeters: hMeters,
+        layer: musicLayer,
+        tension: hasTension,
+        alRiparo: this.player.alRiparo,
+        slowmo: this.powerups.slowmo > 0,
       });
       this.updateHUD();
 
@@ -2145,10 +2188,16 @@ export class Game {
       this.resumeCountdown -= dt;
       if (this.resumeCountdown <= 0) {
         this.state = 'playing';
+        sound.countdownBeep(true);
         this.collectibleManager.setFlagsVisible(true);
         if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
       } else if (this.ui.countdownBadge) {
-        this.ui.countdownBadge.textContent = String(Math.ceil(this.resumeCountdown));
+        const sec = Math.ceil(this.resumeCountdown);
+        if (sec !== this.lastCountdownSec) {
+          this.lastCountdownSec = sec;
+          sound.countdownBeep(false);
+        }
+        this.ui.countdownBadge.textContent = String(sec);
       }
     } else if (this.state === 'dying') {
       this.deathTimer -= dt;

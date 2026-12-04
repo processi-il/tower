@@ -299,7 +299,7 @@ export class ModalManager {
       this.startPreview(this.bodyEl.querySelector('#wardrobe-preview-canvas'), selSkin.id);
       this.bodyEl.querySelector('#hero-skin-action')?.addEventListener('click', () => {
         if (equipOrBuySkin(selSkin.id)) {
-          sound.coin();
+          sound.equipSkin();
           this.game.vibrate?.(18);
           this.game.refreshPlayerSkin();
           this.renderWardrobe('skins');
@@ -313,6 +313,7 @@ export class ModalManager {
     this.bodyEl.querySelectorAll('.tab-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.dataset.tab;
+        sound.uiTab();
         this.renderWardrobe(nextTab);
         this.bodyEl.querySelector(`.tab-chip[data-tab="${nextTab}"]`)?.focus({ preventScroll: true });
       });
@@ -622,6 +623,17 @@ export class ModalManager {
         <input id="set-sfx" type="range" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" />
       </div>
       <div class="settings-row">
+        <span id="lbl-ui-sfx">Suoni interfaccia</span>
+        <div class="seg-group" id="seg-ui-sfx" role="group" aria-labelledby="lbl-ui-sfx">
+          <button class="seg-btn ${s.uiSfxEnabled !== false ? 'active' : ''}" data-val="on" aria-pressed="${s.uiSfxEnabled !== false}">Attivi</button>
+          <button class="seg-btn ${s.uiSfxEnabled === false ? 'active' : ''}" data-val="off" aria-pressed="${s.uiSfxEnabled === false}">Spenti</button>
+        </div>
+      </div>
+      <div class="settings-row">
+        <span>Prova volumi</span>
+        <button id="btn-test-sfx" class="mini-btn" type="button">Prova suoni</button>
+      </div>
+      <div class="settings-row">
         <span id="lbl-vib">Vibrazione</span>
         <div class="seg-group" id="seg-vib" role="group" aria-labelledby="lbl-vib">
           <button class="seg-btn ${(s.vibrationLevel || 'high') === 'off' ? 'active' : ''}" data-val="off" aria-pressed="${(s.vibrationLevel || 'high') === 'off'}">Spenta</button>
@@ -730,6 +742,23 @@ export class ModalManager {
       s.sfxVolume = Number(e.target.value) / 100;
       sound.setVolumes(s.sfxVolume, s.musicVolume);
       saveManager.save();
+    });
+    this.bodyEl.querySelectorAll('#seg-ui-sfx .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.val;
+        s.uiSfxEnabled = val === 'on';
+        sound.setUiEnabled(s.uiSfxEnabled);
+        saveManager.save();
+        if (s.uiSfxEnabled) sound.uiToggle();
+        this.renderSettings();
+        this.bodyEl.querySelector(`#seg-ui-sfx .seg-btn[data-val="${val}"]`)?.focus({ preventScroll: true });
+      });
+    });
+    this.bodyEl.querySelector('#btn-test-sfx')?.addEventListener('click', () => {
+      sound.ensureContext();
+      sound.jump(false);
+      setTimeout(() => sound.coin(), 220);
+      setTimeout(() => sound.hit(), 460);
     });
     this.bodyEl.querySelectorAll('#seg-vib .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

@@ -8,6 +8,7 @@ import {
   createBlinkStripeTexture,
 } from './pixelTextures.js';
 import { saveManager, isReducedFlashes, isReducedMotion, isColorblindMode } from './save.js';
+import { sound } from './audio.js';
 
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
@@ -1093,14 +1094,21 @@ export class PlatformManager {
           p.blinkClock = warnEnd - 0.05;
         }
 
+        const wasSolid = p.solid;
+        const wasWarn = p.isWarnPhase || false;
         if (p.blinkClock < solidEnd) {
           // Fase 1: solida
           p.solid = true;
+          p.isWarnPhase = false;
           p.mat.opacity = 0.95;
           p.mat.emissiveIntensity = 0.85;
         } else if (p.blinkClock < warnEnd) {
           // Fase 2: avviso (<= 2.5 Hz o fisso se Riduci lampeggi)
           p.solid = true;
+          p.isWarnPhase = true;
+          if (!wasWarn && player && Math.abs(player.y - p.y) < 3.5 && Math.abs(shortestSDiff(player.s, p.s)) < 4.0) {
+            sound.blinkWarn();
+          }
           if (isReducedFlashes()) {
             p.mat.opacity = 0.58;
             p.mat.emissiveIntensity = 0.6;
@@ -1112,6 +1120,10 @@ export class PlatformManager {
         } else {
           // Fase 3: non solida
           p.solid = false;
+          p.isWarnPhase = false;
+          if (wasSolid && player && Math.abs(player.y - p.y) < 4.5 && Math.abs(shortestSDiff(player.s, p.s)) < 4.5) {
+            sound.blinkOff();
+          }
           p.mat.opacity = 0.14;
           p.mat.emissiveIntensity = 0.05;
         }

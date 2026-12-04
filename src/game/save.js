@@ -31,8 +31,9 @@ function defaultSaveData() {
       dragSensitivity: 'medium',
       cornerKickMode: 'auto',
       muted: false,
-      musicVolume: 0.5,
+      musicVolume: 0.4,
       sfxVolume: 0.8,
+      uiSfxEnabled: true,
       vibration: true,
       vibrationLevel: 'high', // 'off' | 'low' | 'high'
       reducedMotion: prefersReducedMotion,
