@@ -1599,6 +1599,37 @@ export class Game {
         this.ui.bestValue.textContent = bestStr;
       }
     }
+    if (this.ui.furiaHud) {
+      const showFuria = Boolean(varianti.furia);
+      if (this.hudCache.furiaVis !== showFuria) {
+        this.hudCache.furiaVis = showFuria;
+        this.ui.furiaHud.classList.toggle('hidden', !showFuria);
+      }
+      if (showFuria) {
+        const active = Boolean(this.furiaAttiva);
+        if (this.hudCache.furiaActive !== active) {
+          this.hudCache.furiaActive = active;
+          this.ui.furiaTacche?.classList.toggle('hidden', active);
+          this.ui.furiaBarraWrap?.classList.toggle('hidden', !active);
+        }
+        if (active) {
+          const pct = Math.max(0, Math.min(100, Math.round((this.furiaTimer / 6.0) * 20) * 5));
+          if (this.hudCache.furiaPct !== pct && this.ui.furiaBarraFill) {
+            this.hudCache.furiaPct = pct;
+            this.ui.furiaBarraFill.style.width = `${pct}%`;
+          }
+        } else {
+          const filled = Math.min(5, this.seriePerfetti || 0);
+          if (this.hudCache.furiaTacche !== filled && this.ui.furiaTacche) {
+            this.hudCache.furiaTacche = filled;
+            const kids = this.ui.furiaTacche.children;
+            for (let i = 0; i < kids.length; i++) {
+              kids[i].classList.toggle('pieno', i < filled);
+            }
+          }
+        }
+      }
+    }
     if (!this.isDebugRun && this.state === 'playing' && bestM > 0 && meters > bestM && !this.newRecordNotified) {
       this.newRecordNotified = true;
       sound.newRecord();
