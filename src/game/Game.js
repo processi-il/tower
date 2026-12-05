@@ -271,7 +271,7 @@ export class Game {
       slowmo: false,
     };
 
-    this.precompileShaders();
+    this.precompiledProgramsCount = 0;
     this.resetWorld();
     this.handleResize();
 
@@ -286,24 +286,68 @@ export class Game {
     requestAnimationFrame(this.loop);
   }
 
-  precompileShaders() {
-    // Precompila i materiali principali (inclusi blink, ice_glass e tutte le varianti Rifugio)
-    this.towerBuilder.ensureGeneratedUpTo(16, -16);
-    this.platformManager.spawnPlatform({ s: 3, y: 1, width: 2.2, type: 'blink', isMainPath: false });
-    this.platformManager.spawnPlatform({ s: 9, y: 1, width: 2.2, type: 'ice_glass', isMainPath: false });
-    this.platformManager.spawnPlatform({ s: 15, y: 1, width: 2.2, type: 'awning', isMainPath: false });
-    this.platformManager.spawnPlatform({ s: 21, y: 1, width: 2.2, type: 'fan', isMainPath: false });
+  async precompileShaders() {
+    // Riscalda mappe d'ambiente, materiali torre e targhe di tutti i biomi
     for (let i = 0; i < BIOMES.length; i++) {
-      this.platformManager.spawnPlatform({
-        s: 3 + (i % 4) * 6,
-        y: BIOMES[i].startHeight + 2,
-        width: 4.5,
-        type: 'balcony',
-        isRest: true,
-        isMainPath: false,
-      });
+      const b = BIOMES[i];
+      this.getBiomeEnvMap(b);
+      this.towerBuilder.getBiomeMaterials(b);
+      this.towerBuilder.getTransitionPlaqueMat(b.startHeight);
     }
-    this.renderer.compile(this.scene, this.camera);
+    this.getBiomeEnvMap(GARDEN_BIOME);
+    this.towerBuilder.getBiomeMaterials(GARDEN_BIOME);
+
+    const isMenu = this.state === 'menu';
+    if (isMenu) {
+      // Genera un esemplare di tutto ciò che può comparire in partita
+      this.towerBuilder.ensureGeneratedUpTo(370, -16);
+      const types = ['balcony', 'awning', 'fragile_awning', 'fan', 'blink', 'ice_glass', 'moving'];
+      for (let i = 0; i < types.length; i++) {
+        this.platformManager.spawnPlatform({ s: 3 + (i % 4) * 6, y: 1 + i * 2, width: 2.2, type: types[i], isMainPath: false });
+        this.platformManager.spawnPlatform({ s: (i % 4) * 6, y: 2 + i * 2, width: 2.2, type: types[i], isCorner: true, cornerIndex: i % 4, isMainPath: false });
+      }
+      for (let i = 0; i < BIOMES.length; i++) {
+        this.platformManager.spawnPlatform({
+          s: 3 + (i % 4) * 6,
+          y: BIOMES[i].startHeight + 2,
+          width: 3.4,
+          type: 'balcony',
+          isRest: true,
+          isMainPath: false,
+        });
+      }
+      for (const bId of ['balconies', 'awnings', 'industrial', 'neon', 'stratosphere']) {
+        this.hazardManager.spawnFallingHazard(3, 5, bId, 40);
+      }
+      this.hazardManager.spawnBarricade(3, 4, 'industrial');
+      this.hazardManager.spawnGiantObstacle(100, []);
+      this.collectibleManager.spawnCoin(3, 3);
+      for (const pw of ['magnet', 'shield', 'rocket', 'slowmo']) {
+        this.collectibleManager.spawnPowerup(3, 5, pw, 3);
+      }
+      this.particleManager.spawnBounceRing(3, 2, 0xfacc15);
+      this.particleManager.spawnCube(0, 2, 0, 0, 1, 0, 0xfacc15, 0.2, 0.5, -10);
+      if (this.platformManager.bersaglioMesh) this.platformManager.bersaglioMesh.visible = true;
+      if (this.furiaAura) this.furiaAura.visible = true;
+      if (this.recordLineGroup) this.recordLineGroup.visible = true;
+      if (this.cornerRing) this.cornerRing.visible = true;
+      if (this.minacciaLava) this.minacciaLava.aggiorna(0, 0, true, 0);
+    }
+
+    if (typeof this.renderer.compileAsync === 'function') {
+      await this.renderer.compileAsync(this.scene, this.camera);
+    } else {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    if (isMenu) {
+      if (this.furiaAura) this.furiaAura.visible = false;
+      if (this.recordLineGroup) this.recordLineGroup.visible = false;
+      if (this.cornerRing) this.cornerRing.visible = false;
+      if (this.minacciaLava) this.minacciaLava.nascondi();
+      this.resetWorld();
+    }
+    this.precompiledProgramsCount = this.renderer.info.programs ? this.renderer.info.programs.length : 0;
   }
 
   getBiomeEnvMap(biome) {
@@ -1430,6 +1474,10 @@ export class Game {
     this.renderer.setPixelRatio(
       q === 'low' ? 1 : q === 'medium' ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 2)
     );
+    if (this.precompiledProgramsCount > 0) {
+      this.showToast?.('Applico la qualità…', 1200);
+      this.precompileShaders();
+    }
   }
 
   applyBiomeVisuals(heightMeters, dt = 1) {

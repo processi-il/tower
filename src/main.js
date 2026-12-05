@@ -740,6 +740,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) svuota();
 });
 
+if (ui.loadingBarFill) ui.loadingBarFill.style.width = '55%';
+await game.precompileShaders();
 if (ui.loadingBarFill) ui.loadingBarFill.style.width = '100%';
 setTimeout(() => {
   ui.loadingScreen?.classList.add('hidden');
@@ -748,7 +750,7 @@ setTimeout(() => {
   } else {
     ui.homeScreen?.classList.remove('hidden');
   }
-}, 450);
+}, 200);
 
 // Debug panel (?debug=1) + monitor qualità automatica + tutorial tick
 let debugPanel = null;

@@ -458,7 +458,9 @@ export function initDebugPanel(game) {
           drawEl.textContent = `Draw: ${calls} | Tri: ${triangles} | Obj: ${deepObjCount}`;
         }
         if (memEl) {
-          memEl.textContent = `Geo: ${geometries} | Tex: ${textures} | Prog: ${programs}`;
+          const p0 = game.precompiledProgramsCount || 0;
+          const extraProg = Math.max(0, programs - p0);
+          memEl.textContent = `Geo: ${geometries} | Tex: ${textures} | Prog: ${programs} (+${extraProg})`;
         }
         let maxDeg = 0;
         for (let i = 0; i < camSamples.length; i++) {
