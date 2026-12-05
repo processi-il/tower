@@ -48,6 +48,7 @@ function defaultSaveData() {
       autoDowngraded: false,
       tutorialDone: false,
       refugeTutorialSeen: false,
+      lavaIntroVista: false,
       a2hsDismissed: false,
     },
     economy: {

@@ -5,6 +5,7 @@ import { raggioPerfetto } from './perfetto.js';
 import { TowerBuilder } from './towerBuilder.js';
 import { AmbientManager } from './ambient.js';
 import { HazardManager } from './hazards.js';
+import { MinacciaLava } from './minaccia.js';
 import { createVoxelPlayer, animateVoxelPlayer } from './playerModel.js';
 import { applySkinToRig } from './skins.js';
 import {
@@ -191,16 +192,8 @@ export class Game {
     this.furiaAura.visible = false;
     this.playerMesh.add(this.furiaAura);
 
-    // Piano lava per il bioma Vulcano (360 m+)
-    const lavaGeo = new THREE.CylinderGeometry(8.5, 8.5, 0.4, 24);
-    const lavaMat = new THREE.MeshBasicMaterial({
-      color: 0xf97316,
-      transparent: true,
-      opacity: 0.78,
-    });
-    this.lavaMesh = new THREE.Mesh(lavaGeo, lavaMat);
-    this.lavaMesh.visible = false;
-    this.scene.add(this.lavaMesh);
+    // Minaccia lava unica in tutti i biomi
+    this.minacciaLava = new MinacciaLava(this.scene);
     this.lavaY = -100;
     this.gardenTimer = 0;
 
@@ -466,7 +459,7 @@ export class Game {
       this.pendingCheckpointReason = null;
       this.lavaY = startY - 14;
       this.minacciaAttiva = false;
-      if (this.lavaMesh) this.lavaMesh.position.y = this.lavaY;
+      if (this.minacciaLava) this.minacciaLava.nascondi();
     } else {
       this.lives = this.maxLives;
       this.runCoins = 0;
@@ -491,7 +484,7 @@ export class Game {
       this.lavaY = -100;
       this.minacciaAttiva = false;
       this.minacciaAvvisata = false;
-      if (this.lavaMesh) this.lavaMesh.visible = false;
+      if (this.minacciaLava) this.minacciaLava.nascondi();
       this.gardenTimer = 0;
       this.gardenTriggered = false;
       this.gardenTargetY = this.hazardRng() < 0.35 ? 85 + this.hazardRng() * 90 : -1;
@@ -529,6 +522,12 @@ export class Game {
     if (this.furiaAura) this.furiaAura.visible = false;
     if (this.ui.speedLines) this.ui.speedLines.style.opacity = '0';
     if (this.ui.minacciaBordo) this.ui.minacciaBordo.style.opacity = '0';
+    if (this.ui.minacciaDistanza) this.ui.minacciaDistanza.classList.add('hidden');
+    if (this.minacciaLava) this.minacciaLava.nascondi();
+    this.hudCache.minacciaChipVis = false;
+    this.hudCache.minacciaDist = -1;
+    this.hudCache.minacciaCritico = false;
+    this.hudCache.minacciaOp = 0;
     this.chiudiTuttiGliOverlay();
     if (this.ui.powerupBadge) this.ui.powerupBadge.classList.add('hidden');
     if (this.ui.windBadge) this.ui.windBadge.classList.add('hidden');
@@ -931,6 +930,8 @@ export class Game {
     if (this.cornerRing) this.cornerRing.visible = false;
     if (this.ui.speedLines) this.ui.speedLines.style.opacity = '0';
     if (this.ui.minacciaBordo) this.ui.minacciaBordo.style.opacity = '0';
+    if (this.ui.minacciaDistanza) this.ui.minacciaDistanza.classList.add('hidden');
+    if (this.minacciaLava) this.minacciaLava.nascondi();
     sound.gameOver();
   }
 
@@ -1405,6 +1406,7 @@ export class Game {
     this.platformManager.setQuality(q);
     this.towerBuilder.setQuality(q);
     this.ambientManager.setQuality(q);
+    if (this.minacciaLava) this.minacciaLava.setQualita(q);
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = q === 'high';
@@ -1967,6 +1969,18 @@ export class Game {
       if (this.lavaY < this.cameraY - distRincorsa) {
         this.lavaY = this.cameraY - distRincorsa;
       }
+      if (!saveManager.data.settings.lavaIntroVista) {
+        saveManager.data.settings.lavaIntroVista = true;
+        saveManager.save();
+        this.notificaInPartita(
+          'LAVA!',
+          'Sale dal basso: continua a salire!',
+          4,
+          'pericolo',
+          'Lava: sale dal basso!',
+          2500
+        );
+      }
     }
     const quota = Math.max(30, this.player.y);
     let vel = 0.55 + 0.95 * Math.max(0, Math.min(1, (quota - 30) / 470));
@@ -1977,10 +1991,7 @@ export class Game {
       this.lavaY = this.cameraY - distRincorsa;
     }
     if (this.player.y <= this.lavaY + 0.3) {
-      const b = getBiomeForHeight(Math.max(0, Math.floor(this.player.y)));
-      const titolo = this.currentBiomeId === 'volcano' ? 'LAVA!' : 'RAGGIUNTO!';
-      const desc = b.minaccia?.descrizione || 'La minaccia ti ha raggiunto!';
-      this.gameOver(titolo, desc, 'minaccia');
+      this.gameOver('LAVA!', 'La lava ti ha raggiunto!', 'minaccia');
     }
   }
 
@@ -2735,24 +2746,11 @@ export class Game {
         }
       }
 
-      // Minaccia che sale (Parte E) o lava classica del Vulcano
+      // Minaccia lava unica in tutti i biomi (o ramo classico del Vulcano)
+      let lavaVisibile = false;
       if (varianti.minaccia) {
-        if (this.minacciaAttiva && this.lavaMesh) {
-          const b = getBiomeForHeight(Math.max(0, Math.floor(this.player.y)));
-          const minCfg = b.minaccia || { colore: 0xff4500, opacita: 0.78 };
-          if (this.hudCache.minacciaBiome !== b.id) {
-            this.hudCache.minacciaBiome = b.id;
-            this.lavaMesh.material.color.setHex(minCfg.colore);
-            if (this.ui.minacciaBordo) {
-              const hexStr = `#${minCfg.colore.toString(16).padStart(6, '0')}`;
-              this.ui.minacciaBordo.style.background = `linear-gradient(to top, ${hexStr}d9 0%, ${hexStr}00 100%)`;
-            }
-          }
-          this.lavaMesh.visible = true;
-          this.lavaMesh.position.y = this.lavaY;
-          const pulse = isReducedFlashes() ? 0 : Math.sin(this.elapsed * 6) * 0.1;
-          this.lavaMesh.material.opacity = minCfg.opacita + pulse;
-
+        lavaVisibile = this.minacciaAttiva;
+        if (lavaVisibile) {
           const dist = this.player.y - this.lavaY;
           if (dist < 4.0) {
             const prox = Math.max(0, Math.min(1, 1 - dist / 4.0));
@@ -2770,30 +2768,43 @@ export class Game {
               this.ui.minacciaBordo.style.opacity = String(targetOp);
             }
           }
-        } else {
-          if (this.lavaMesh) this.lavaMesh.visible = false;
-          if (this.ui.minacciaBordo && this.hudCache.minacciaOp !== 0) {
-            this.hudCache.minacciaOp = 0;
-            this.ui.minacciaBordo.style.opacity = '0';
-          }
+        } else if (this.ui.minacciaBordo && this.hudCache.minacciaOp !== 0) {
+          this.hudCache.minacciaOp = 0;
+          this.ui.minacciaBordo.style.opacity = '0';
         }
       } else if (this.currentBiomeId === 'volcano' && this.gameMode !== 'zen') {
         if (this.lavaY < this.cameraY - 7.5) this.lavaY = this.cameraY - 7.5;
         this.lavaY += dt * 1.4;
         if (this.lavaY > this.cameraY - 4.8) this.lavaY = this.cameraY - 4.8;
-        this.lavaMesh.visible = true;
-        this.lavaMesh.position.y = this.lavaY;
-        if (this.lavaMesh.material) {
-          this.lavaMesh.material.opacity = 0.78 + Math.sin(this.elapsed * 6) * 0.12;
-        }
+        lavaVisibile = true;
         if (this.player.y <= this.lavaY + 0.3) {
-          this.gameOver('LAVA!', 'La lava ti ha raggiunto nel cuore del vulcano!', 'minaccia');
+          this.gameOver('LAVA!', 'La lava ti ha raggiunto!', 'minaccia');
         } else {
           const prox = Math.max(0, Math.min(1, 1 - (this.player.y - this.lavaY) / 6.0));
           if (prox > 0.2) sound.lavaTick(prox);
         }
-      } else if (this.lavaMesh) {
-        this.lavaMesh.visible = false;
+      }
+      this.minacciaLava.aggiorna(dt, this.lavaY, lavaVisibile, this.cameraAngle);
+
+      if (this.ui.minacciaDistanza) {
+        const dist = this.player.y - this.lavaY;
+        const showChip = lavaVisibile && dist <= 12;
+        if (this.hudCache.minacciaChipVis !== showChip) {
+          this.hudCache.minacciaChipVis = showChip;
+          this.ui.minacciaDistanza.classList.toggle('hidden', !showChip);
+        }
+        if (showChip) {
+          const dCeil = Math.max(0, Math.ceil(dist));
+          if (this.hudCache.minacciaDist !== dCeil) {
+            this.hudCache.minacciaDist = dCeil;
+            this.ui.minacciaDistanzaTxt.textContent = `LAVA ${dCeil} m`;
+          }
+          const crit = dist <= 3;
+          if (this.hudCache.minacciaCritico !== crit) {
+            this.hudCache.minacciaCritico = crit;
+            this.ui.minacciaDistanza.classList.toggle('critico', crit);
+          }
+        }
       }
 
       if (this.lives === 1 && this.maxLives > 1 && this.gameMode !== 'zen') {
@@ -2811,7 +2822,7 @@ export class Game {
       const hasTension =
         this.hazardManager.windActive > 0 ||
         this.hazardManager.windWarn > 0 ||
-        (this.currentBiomeId === 'volcano' && this.player.y - this.lavaY < 5.5);
+        (lavaVisibile && this.player.y - this.lavaY < 5.5);
 
       this.applyBiomeVisuals(hMeters, dt);
       if (this.state === 'playing') {

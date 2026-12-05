@@ -372,3 +372,59 @@ export function createEmblemaRifugioTexture(colorblind = false) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createLavaTexture() {
+  const tex = makePixelCanvas(64, (ctx) => {
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(0, 0, 64, 64);
+
+    // Chiazze arancioni
+    ctx.fillStyle = '#f97316';
+    for (let i = 0; i < 16; i++) {
+      const x = (i * 17) % 64;
+      const y = (i * 29) % 64;
+      ctx.fillRect(x, y, 8, 8);
+    }
+    ctx.fillStyle = '#fb923c';
+    for (let i = 0; i < 12; i++) {
+      const x = (i * 23 + 7) % 64;
+      const y = (i * 19 + 5) % 64;
+      ctx.fillRect(x, y, 5, 5);
+    }
+
+    // Croste scure
+    ctx.fillStyle = '#7c2d12';
+    for (let i = 0; i < 10; i++) {
+      const x = (i * 31 + 3) % 64;
+      const y = (i * 13 + 9) % 64;
+      ctx.fillRect(x, y, 6, 4);
+    }
+
+    // Bolle gialle
+    ctx.fillStyle = '#fde047';
+    for (let i = 0; i < 10; i++) {
+      const x = (i * 19 + 11) % 64;
+      const y = (i * 37 + 3) % 64;
+      ctx.fillRect(x, y, 3, 3);
+    }
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(30, 30);
+  return tex;
+}
+
+export function createLavaGlowTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 64, 0, 0);
+  grad.addColorStop(0, 'rgba(251, 146, 60, 0.75)');
+  grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

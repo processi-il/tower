@@ -25,6 +25,9 @@ const ui = {
   loadingBarFill: document.getElementById('loading-bar-fill'),
   speedLines: document.getElementById('speed-lines'),
   minacciaBordo: document.getElementById('minaccia-bordo'),
+  minacciaDistanza: document.getElementById('minaccia-distanza'),
+  minacciaDistanzaIco: document.getElementById('minaccia-distanza-ico'),
+  minacciaDistanzaTxt: document.getElementById('minaccia-distanza-txt'),
   confettiLayer: document.getElementById('confetti-layer'),
   hud: document.getElementById('hud'),
   heightValue: document.getElementById('height-value'),
@@ -116,6 +119,7 @@ function injectIcons() {
     el.innerHTML = icon(el.dataset.ico);
   });
   if (ui.hudCoinIco) ui.hudCoinIco.innerHTML = icon('coin');
+  if (ui.minacciaDistanzaIco) ui.minacciaDistanzaIco.innerHTML = icon('fiamma');
   if (ui.pauseBtn) ui.pauseBtn.innerHTML = icon('pause');
   if (ui.homeSettingsBtn) ui.homeSettingsBtn.innerHTML = icon('settings');
   if (ui.modePrevBtn) ui.modePrevBtn.innerHTML = icon('chevronLeft');

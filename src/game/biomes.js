@@ -12,7 +12,6 @@ export const BIOMES = [
     wallColor: 0xd98a6c,
     trimColor: 0xf4e8d8,
     windowColor: 0x3b4d63,
-    minaccia: { nome: 'Nebbia grigia', colore: 0x94a3b8, opacita: 0.62, descrizione: 'La nebbia grigia ti ha raggiunto!' },
     weights: {
       balcony: 0.85,
       moving: 0.15,
@@ -31,7 +30,6 @@ export const BIOMES = [
     wallColor: 0xc97b63,
     trimColor: 0xfff1d6,
     windowColor: 0x2b3a55,
-    minaccia: { nome: 'Acqua alta', colore: 0x0284c7, opacita: 0.72, descrizione: "L'acqua alta ti ha raggiunto!" },
     weights: {
       awning: 0.52,
       fragile_awning: 0.25,
@@ -51,7 +49,6 @@ export const BIOMES = [
     wallColor: 0x64748b,
     trimColor: 0xf59e0b,
     windowColor: 0x1e293b,
-    minaccia: { nome: 'Polvere di cemento', colore: 0x78716c, opacita: 0.72, descrizione: 'La polvere di cemento ti ha raggiunto!' },
     weights: {
       moving: 0.38,
       fan: 0.28,
@@ -72,7 +69,6 @@ export const BIOMES = [
     wallColor: 0x1e293b,
     trimColor: 0x38bdf8,
     windowColor: 0x0ea5e9,
-    minaccia: { nome: 'Nebbia al neon', colore: 0xa855f7, opacita: 0.65, descrizione: 'La nebbia al neon ti ha raggiunto!' },
     weights: {
       ice_glass: 0.32,
       blink: 0.28,
@@ -93,7 +89,6 @@ export const BIOMES = [
     wallColor: 0x0f172a,
     trimColor: 0xe879f9,
     windowColor: 0xc084fc,
-    minaccia: { nome: 'Nuvola scura', colore: 0x312e81, opacita: 0.75, descrizione: 'La nuvola scura ti ha raggiunto!' },
     weights: {
       blink: 0.26,
       ice_glass: 0.24,
@@ -115,7 +110,6 @@ export const BIOMES = [
     wallColor: 0x1e293b,
     trimColor: 0x38bdf8,
     windowColor: 0xfacc15,
-    minaccia: { nome: 'Nube temporalesca', colore: 0x1e293b, opacita: 0.82, descrizione: 'La nube temporalesca ti ha raggiunto!' },
     weights: {
       moving: 0.3,
       blink: 0.24,
@@ -136,7 +130,6 @@ export const BIOMES = [
     wallColor: 0x291512,
     trimColor: 0xf97316,
     windowColor: 0xef4444,
-    minaccia: { nome: 'Lava', colore: 0xff4500, opacita: 0.82, descrizione: 'La lava ti ha raggiunto nel cuore del vulcano!' },
     weights: {
       balcony: 0.24,
       moving: 0.28,
