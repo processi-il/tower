@@ -102,9 +102,10 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: initialQuality === 'high',
-      alpha: true,
+      alpha: false,
       powerPreference: 'high-performance',
     });
+    this.renderer.setClearColor(0x0b1020, 1);
     this.renderer.setPixelRatio(
       initialQuality === 'low'
         ? 1
@@ -396,8 +397,9 @@ export class Game {
     this._tmpSkyBottom = new THREE.Color();
     this._tmpDirColor = new THREE.Color();
     this._tmpVec3 = new THREE.Vector3();
-    this._lastSkyTopHex = '';
-    this._lastSkyBottomHex = '';
+    this._lastSkyTopHex = -1;
+    this._lastSkyBottomHex = -1;
+    this._lastEnvMap = undefined;
   }
 
   resetWorld(startY = 0, customSeed = null) {
@@ -1513,18 +1515,22 @@ export class Game {
     }
     this.ambientManager.setSkyColors(this.skyTopColor, this.skyBottomColor);
 
-    if (this.graphicsQuality !== 'low') {
-      this.scene.environment = this.getBiomeEnvMap(biome);
-    } else {
-      this.scene.environment = null;
+    const nextEnv = this.graphicsQuality !== 'low' ? this.getBiomeEnvMap(biome) : null;
+    if (this._lastEnvMap !== nextEnv) {
+      this._lastEnvMap = nextEnv;
+      this.scene.environment = nextEnv;
     }
 
-    const topHex = this.skyTopColor.getHexString();
-    const bottomHex = this.skyBottomColor.getHexString();
-    if (topHex !== this._lastSkyTopHex || bottomHex !== this._lastSkyBottomHex) {
-      this._lastSkyTopHex = topHex;
-      this._lastSkyBottomHex = bottomHex;
-      this.ui.gameShell.style.background = `linear-gradient(180deg, #${topHex} 0%, #${bottomHex} 100%)`;
+    if (this.state !== 'playing') {
+      const topHex = this.skyTopColor.getHex();
+      const bottomHex = this.skyBottomColor.getHex();
+      if (topHex !== this._lastSkyTopHex || bottomHex !== this._lastSkyBottomHex) {
+        this._lastSkyTopHex = topHex;
+        this._lastSkyBottomHex = bottomHex;
+        const topStr = topHex.toString(16).padStart(6, '0');
+        const bottomStr = bottomHex.toString(16).padStart(6, '0');
+        this.ui.gameShell.style.background = `linear-gradient(180deg, #${topStr} 0%, #${bottomStr} 100%)`;
+      }
     }
 
     const dirHex =
