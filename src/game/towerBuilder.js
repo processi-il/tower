@@ -16,6 +16,8 @@ export class TowerBuilder {
   constructor(scene) {
     this.scene = scene;
     this.chunks = [];
+    this.chunkPool = [];
+    this.allocCount = 0;
     this.nextChunkIndex = -1; // Start slightly below 0 for base
     this.texCache = {};
     this.matCache = {};
@@ -177,7 +179,7 @@ export class TowerBuilder {
   reset(startY = 0) {
     for (const c of this.chunks) {
       this.scene.remove(c.group);
-      this.disposeChunkGroup(c.group);
+      this.chunkPool.push(c);
     }
     this.chunks = [];
     this.nextChunkIndex = Math.floor(startY / CHUNK_HEIGHT) - 1;
@@ -193,8 +195,9 @@ export class TowerBuilder {
 
     for (let i = this.chunks.length - 1; i >= 0; i--) {
       if (this.chunks[i].topY < cullBelowY) {
-        this.scene.remove(this.chunks[i].group);
-        this.disposeChunkGroup(this.chunks[i].group);
+        const c = this.chunks[i];
+        this.scene.remove(c.group);
+        this.chunkPool.push(c);
         this.chunks.splice(i, 1);
       }
     }
@@ -204,67 +207,84 @@ export class TowerBuilder {
     const baseY = index * CHUNK_HEIGHT;
     const heightMeters = Math.max(0, Math.floor(baseY));
     const biome = getBiomeForHeight(heightMeters);
-
-    const group = new THREE.Group();
-    group.position.y = baseY + CHUNK_HEIGHT * 0.5;
-
     const { pair, trimMat, winMat } = this.getBiomeMaterials(biome);
+    const showPlaque =
+      biome.startHeight > 0 && baseY <= biome.startHeight && baseY + CHUNK_HEIGHT > biome.startHeight;
 
-    const core = new THREE.Mesh(this.chunkGeo, pair);
-    core.receiveShadow = true;
-    group.add(core);
+    let chunk = this.chunkPool.pop();
+    if (!chunk) {
+      this.allocCount += 1;
+      const group = new THREE.Group();
+      const core = new THREE.Mesh(this.chunkGeo, pair);
+      core.receiveShadow = true;
+      group.add(core);
 
-    if (this.quality !== 'low') {
       const deco = new THREE.Mesh(this.getBiomeDecoGeo(biome.id), trimMat);
       group.add(deco);
-    }
 
-    // Targa di transizione bioma (40, 90, 150, 220...)
-    if (biome.startHeight > 0 && baseY <= biome.startHeight && baseY + CHUNK_HEIGHT > biome.startHeight) {
-      const plaque = new THREE.Mesh(this.plaqueGeo, this.getTransitionPlaqueMat(biome.startHeight));
+      const plaque = new THREE.Mesh(
+        this.plaqueGeo,
+        showPlaque ? this.getTransitionPlaqueMat(biome.startHeight) : this.getTransitionPlaqueMat(40)
+      );
       plaque.position.set(0, -CHUNK_HEIGHT * 0.5 + 0.45, TOWER_HALF + 0.12);
       group.add(plaque);
-    }
 
-    // Pixelated windows on all 4 faces (2 rows x 2 cols per face) via InstancedMesh
-    const winInstanced = new THREE.InstancedMesh(this.winGeo, winMat, 16);
-    const rowOffsets = [-1.8, 1.8];
-    const colOffsets = [-1.45, 1.45];
-    let idx = 0;
-
-    for (let face = 0; face < 4; face++) {
-      for (const ry of rowOffsets) {
-        for (const cx of colOffsets) {
-          this._dummy.position.set(0, ry, 0);
-          this._dummy.rotation.set(0, 0, 0);
-          if (face === 0) {
-            this._dummy.position.x = cx;
-            this._dummy.position.z = TOWER_HALF + 0.02;
-          } else if (face === 1) {
-            this._dummy.rotation.y = Math.PI / 2;
-            this._dummy.position.x = TOWER_HALF + 0.02;
-            this._dummy.position.z = cx;
-          } else if (face === 2) {
-            this._dummy.position.x = cx;
-            this._dummy.position.z = -TOWER_HALF - 0.02;
-          } else {
-            this._dummy.rotation.y = Math.PI / 2;
-            this._dummy.position.x = -TOWER_HALF - 0.02;
-            this._dummy.position.z = cx;
+      const winInstanced = new THREE.InstancedMesh(this.winGeo, winMat, 16);
+      const rowOffsets = [-1.8, 1.8];
+      const colOffsets = [-1.45, 1.45];
+      let idx = 0;
+      for (let face = 0; face < 4; face++) {
+        for (const ry of rowOffsets) {
+          for (const cx of colOffsets) {
+            this._dummy.position.set(0, ry, 0);
+            this._dummy.rotation.set(0, 0, 0);
+            if (face === 0) {
+              this._dummy.position.x = cx;
+              this._dummy.position.z = TOWER_HALF + 0.02;
+            } else if (face === 1) {
+              this._dummy.rotation.y = Math.PI / 2;
+              this._dummy.position.x = TOWER_HALF + 0.02;
+              this._dummy.position.z = cx;
+            } else if (face === 2) {
+              this._dummy.position.x = cx;
+              this._dummy.position.z = -TOWER_HALF - 0.02;
+            } else {
+              this._dummy.rotation.y = Math.PI / 2;
+              this._dummy.position.x = -TOWER_HALF - 0.02;
+              this._dummy.position.z = cx;
+            }
+            this._dummy.updateMatrix();
+            winInstanced.setMatrixAt(idx++, this._dummy.matrix);
           }
-          this._dummy.updateMatrix();
-          winInstanced.setMatrixAt(idx++, this._dummy.matrix);
         }
       }
-    }
-    winInstanced.instanceMatrix.needsUpdate = true;
-    group.add(winInstanced);
+      winInstanced.instanceMatrix.needsUpdate = true;
+      group.add(winInstanced);
 
-    this.scene.add(group);
-    this.chunks.push({
-      index,
-      topY: baseY + CHUNK_HEIGHT,
-      group,
-    });
+      chunk = { index, topY: 0, group, core, deco, plaque, winInstanced };
+    } else {
+      chunk.core.material = pair;
+      chunk.deco.material = trimMat;
+      chunk.winInstanced.material = winMat;
+    }
+
+    chunk.index = index;
+    chunk.topY = baseY + CHUNK_HEIGHT;
+    chunk.group.position.y = baseY + CHUNK_HEIGHT * 0.5;
+    if (this.quality !== 'low') {
+      chunk.deco.visible = true;
+      chunk.deco.geometry = this.getBiomeDecoGeo(biome.id);
+    } else {
+      chunk.deco.visible = false;
+    }
+    if (showPlaque) {
+      chunk.plaque.visible = true;
+      chunk.plaque.material = this.getTransitionPlaqueMat(biome.startHeight);
+    } else {
+      chunk.plaque.visible = false;
+    }
+
+    this.scene.add(chunk.group);
+    this.chunks.push(chunk);
   }
 }

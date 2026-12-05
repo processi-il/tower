@@ -297,6 +297,13 @@ export function initDebugPanel(game) {
       .join('');
     varBox.innerHTML = `
       <div style="margin-bottom:4px;">Camera: ${camOpts}</div>
+      <div style="margin-bottom:4px;">Ombre Media:
+        <select id="dbg-med-shadow" style="background:#0f172a;color:#e2e8f0;border:1px solid rgba(255,255,255,0.2);font-size:10px;">
+          <option value="alternate" ${game.mediumShadowMode === 'alternate' ? 'selected' : ''}>ogni 2 frame</option>
+          <option value="every" ${game.mediumShadowMode === 'every' ? 'selected' : ''}>ogni frame</option>
+          <option value="off" ${game.mediumShadowMode === 'off' ? 'selected' : ''}>spente</option>
+        </select>
+      </div>
       ${boolRows}
       <div style="display:flex;gap:4px;margin-top:4px;">
         <button id="dbg-var-all-off" type="button">Tutte OFF</button>
@@ -308,6 +315,13 @@ export function initDebugPanel(game) {
         impostaVarianteDebug('camera', b.dataset.vcam);
         renderVarBox();
       });
+    });
+    varBox.querySelector('#dbg-med-shadow')?.addEventListener('change', (e) => {
+      game.mediumShadowMode = e.target.value;
+      if (game.graphicsQuality === 'medium') {
+        game.renderer.shadowMap.enabled = game.mediumShadowMode !== 'off';
+        game.renderer.shadowMap.autoUpdate = game.mediumShadowMode === 'every';
+      }
     });
     varBox.querySelectorAll('input[data-vkey]').forEach((inp) => {
       inp.addEventListener('change', () => {

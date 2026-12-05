@@ -98,6 +98,7 @@ export class Game {
 
     const initialQuality = saveManager.data.settings.graphicsQuality || 'medium';
     this.graphicsQuality = initialQuality;
+    this.mediumShadowMode = 'alternate'; // 'alternate' | 'every' | 'off' (debug H5)
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -1455,9 +1456,11 @@ export class Game {
     this.ambientManager.setQuality(q);
     this.hazardManager.setQuality(q);
     if (this.minacciaLava) this.minacciaLava.setQualita(q);
-    this.renderer.shadowMap.enabled = q !== 'low';
+    this.renderer.shadowMap.enabled =
+      q !== 'low' && !(q === 'medium' && this.mediumShadowMode === 'off');
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = q === 'high';
+    this.renderer.shadowMap.autoUpdate =
+      q === 'high' || (q === 'medium' && this.mediumShadowMode === 'every');
     setGlobalTextureAnisotropy(
       q === 'low' ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy())
     );
@@ -1979,8 +1982,13 @@ export class Game {
       this.maxHeight = p.y;
     }
 
-    // Generate infinite tower ahead
-    const aheadY = Math.max(this.maxHeight, p.y) + 36;
+    if (varianti.minaccia) {
+      this.aggiornaMinaccia(dt);
+    }
+  }
+
+  generaTorreAvanti() {
+    const aheadY = Math.max(this.maxHeight, this.player.y) + 36;
     const cullBelowY = this.cameraY - 24;
     this.towerBuilder.ensureGeneratedUpTo(aheadY, cullBelowY, 1);
     this.platformManager.ensureGeneratedUpTo(aheadY, getBiomeForHeight);
@@ -2002,10 +2010,6 @@ export class Game {
         const bBiome = getBiomeForHeight(Math.floor(this.lastBarricadeY));
         this.trySpawnValidBarricade(this.lastBarricadeY, bBiome.id);
       }
-    }
-
-    if (varianti.minaccia) {
-      this.aggiornaMinaccia(dt);
     }
   }
 
@@ -2519,6 +2523,7 @@ export class Game {
         steps++;
       }
       if (steps >= 6) this.physicsAccumulator = 0;
+      this.generaTorreAvanti();
       const alpha = this.physicsAccumulator / FIXED_DT;
       const pPrevS = this.player.prevS ?? this.player.s;
       const pPrevY = this.player.prevY ?? this.player.y;
@@ -2980,11 +2985,11 @@ export class Game {
     if (isReducedState) {
       if (now - this._lastMenuRender >= 33) {
         this._lastMenuRender = now;
-        if (this.graphicsQuality === 'medium') this.renderer.shadowMap.needsUpdate = true;
+        if (this.graphicsQuality === 'medium' && this.mediumShadowMode === 'alternate') this.renderer.shadowMap.needsUpdate = true;
         this.renderer.render(this.scene, this.camera);
       }
     } else {
-      if (this.graphicsQuality === 'medium') {
+      if (this.graphicsQuality === 'medium' && this.mediumShadowMode === 'alternate') {
         this._frameCounter = (this._frameCounter + 1) & 1;
         this.renderer.shadowMap.needsUpdate = this._frameCounter === 0;
       }
