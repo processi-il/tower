@@ -531,6 +531,8 @@ export class Game {
       this.noHitMeters = 0;
       this.runStartTime = performance.now();
       this.newRecordNotified = false;
+      this.recordBurstCount = 0;
+      this.recordBurstTimer = 0;
       this.collectedTowerChest = null;
       this.lastCheckpoint = null;
       this.checkpointUsed = false;
@@ -1664,6 +1666,11 @@ export class Game {
       this.newRecordNotified = true;
       sound.newRecord();
       this.notificaInPartita('Nuovo record!', `${meters} m`, 4, 'avviso', 'Nuovo record!', 1800);
+      this.mostraComboCallout('NUOVO RECORD!', true);
+      if (!isReducedFlashes()) {
+        this.recordBurstCount = 3;
+        this.recordBurstTimer = 0;
+      }
     }
     if (this.ui.livesValue) {
       const livesKey = this.gameMode === 'zen' ? 'zen' : `${this.lives}_${this.maxLives}`;
@@ -3024,6 +3031,14 @@ export class Game {
           }
         }
       }
+      if (this.recordBurstCount > 0) {
+        this.recordBurstTimer -= dt;
+        if (this.recordBurstTimer <= 0) {
+          this.recordBurstCount -= 1;
+          this.recordBurstTimer = 0.15;
+          this.particleManager.spawnFragileFragments(this.player.s, this.player.y + 0.6, 0xfacc15, 0xfef08a);
+        }
+      }
       this.particleManager.update(dt);
     } else if (this.state === 'countdown') {
       this.resumeCountdown -= dt;
@@ -3046,6 +3061,14 @@ export class Game {
       this.player.y += this.player.vy * dt;
       this.player.spin = Math.max(0, this.player.spin - dt * 12);
       this.syncPlayerMesh(dt);
+      if (this.recordBurstCount > 0) {
+        this.recordBurstTimer -= dt;
+        if (this.recordBurstTimer <= 0) {
+          this.recordBurstCount -= 1;
+          this.recordBurstTimer = 0.15;
+          this.particleManager.spawnFragileFragments(this.player.s, this.player.y + 0.6, 0xfacc15, 0xfef08a);
+        }
+      }
       this.particleManager.update(dt);
       if (this.deathTimer <= 0 && this.pendingGameOver) {
         this.finishGameOver(this.pendingGameOver.title, this.pendingGameOver.desc);
