@@ -8,6 +8,10 @@ export const GRAVITY = -32.0;
 export const JUMP_VEL = 13.8;
 export const REFUGE_SIDE_MARGIN = 0.5;
 export const OFFSET_GIOCATORE = 0.78;
+export const RIFUGIO_SOTTO = 1.6;
+export const RIFUGIO_SOPRA = 0.6;
+export const RIFUGIO_INIZIO_TETTO = 0.4;
+export const RIFUGIO_MARGINE = 0.3;
 
 let _refugePlayerHeight = 1.45;
 export function setRefugePlayerHeight(h) {

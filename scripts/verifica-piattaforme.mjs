@@ -63,6 +63,9 @@ let fermeSovrapposte = 0;
 let impilateVicine = 0;
 let nonOrdinate = 0;
 let saltiOltrePortata = 0;
+let dentroVolumeRifugio = 0;
+let rifugiTroppoVicini = 0;
+let uscitaRifugioIrraggiungibile = 0;
 
 function checkMainJumps(plats) {
   const main = plats
@@ -77,6 +80,25 @@ function checkMainJumps(plats) {
       saltiOltrePortata++;
     }
   }
+
+  const rifugi = plats.filter((p) => p.isRest && !p.broken).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < rifugi.length; i++) {
+    if (rifugi[i].y - rifugi[i - 1].y < 12 - 1e-6) {
+      rifugiTroppoVicini++;
+    }
+  }
+  for (const r of rifugi) {
+    const nextMain = plats.find((p) => p.isMainPath && !p.broken && p.y > r.y + 0.1);
+    if (!nextMain) continue;
+    const biome = getBiomeForHeight(r.y);
+    const gravBoost = biome.gravityScale < 1 ? 1 / Math.sqrt(biome.gravityScale) : 1;
+    const dy = nextMain.y - r.y;
+    const ds = Math.abs(shortestSDiff(r.s, nextMain.s));
+    const maxD = distanzaMassimaSalto(r.s, nextMain.s, r.isCorner, nextMain.isCorner);
+    if (dy > 2.95 * gravBoost || ds > maxD + 1e-6) {
+      uscitaRifugioIrraggiungibile++;
+    }
+  }
 }
 
 function checkPlats(plats) {
@@ -85,6 +107,12 @@ function checkPlats(plats) {
     const p = plats[i];
     if (i > 0 && p.y < plats[i - 1].y) {
       nonOrdinate++;
+    }
+
+    const pS = p.type === 'moving' ? p.baseS : p.s;
+    const pR = p.type === 'moving' ? p.range : 0;
+    if (!p.isRest && !p.broken && pm.volumeRifugioOccupato(pS, p.y, p.halfWidth, pR)) {
+      dentroVolumeRifugio++;
     }
 
     // 1. Piattaforma ferma fuori dallo spigolo della faccia
@@ -204,6 +232,7 @@ for (let cpY = 50; cpY <= 550; cpY += 50) {
     const cpS = wrapS(k * 5.1 + cpY * 0.13);
     pm.reset(cpY, (cpY * 97 + k * 31) * 2654435761, false, { s: cpS, isRest: true });
     pm.ensureGeneratedUpTo(cpY + 50, getBiomeForHeight);
+    checkMainJumps(pm.platforms);
     checkPlats(pm.platforms);
     const biome = getBiomeForHeight(cpY);
     const gravBoost = biome.gravityScale < 1 ? 1 / Math.sqrt(biome.gravityScale) : 1;
@@ -222,3 +251,6 @@ console.log(`- Impilate troppo vicine (0.5 <= |Δy| < 1.6): ${impilateVicine}`);
 console.log(`- Elenco non ordinato per quota: ${nonOrdinate}`);
 console.log(`- Primo salto da checkpoint irraggiungibile: ${primoSaltoIrraggiungibile}`);
 console.log(`- Salti oltre la portata: ${saltiOltrePortata}`);
+console.log(`- Piattaforme dentro il volume di un Rifugio: ${dentroVolumeRifugio}`);
+console.log(`- Coppie di Rifugi a meno di 12 m: ${rifugiTroppoVicini}`);
+console.log(`- Uscita dal Rifugio irraggiungibile: ${uscitaRifugioIrraggiungibile}`);

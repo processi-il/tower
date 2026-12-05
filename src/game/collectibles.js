@@ -282,7 +282,7 @@ export class CollectibleManager {
     group.add(base, pole, topBall, flag, sign);
     group.visible = this.flagsVisible;
 
-    const flagS = plat.isRest ? wrapS(plat.s + 1.45) : plat.s;
+    const flagS = plat.isRest ? wrapS(plat.s + (plat.halfWidth - 0.4)) : plat.s;
     const tr = getPerimeterTransform(flagS, 0.85);
     group.position.set(tr.x, plat.y + plat.topOffset, tr.z);
     group.rotation.y = tr.angle;

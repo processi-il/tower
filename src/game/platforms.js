@@ -5,6 +5,10 @@ import {
   PERIMETER,
   TOWER_HALF,
   REFUGE_SIDE_MARGIN,
+  RIFUGIO_SOTTO,
+  RIFUGIO_SOPRA,
+  RIFUGIO_INIZIO_TETTO,
+  RIFUGIO_MARGINE,
   altezzaRifugio,
   getPerimeterTransform,
   getPerimeterTransformInto,
@@ -139,6 +143,9 @@ export class PlatformManager {
     }
     this.highestY = 0;
     this.lastS = 3.0;
+    this.lastIsCorner = false;
+    this.ultimoRifugio = null;
+    this.ultimoRifugioY = -Infinity;
     this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
@@ -443,6 +450,34 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
+  getRefugeDebugReservedGeo(width, refugeHeight) {
+    const key = `refuge_res_${width.toFixed(2)}_${refugeHeight.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const cima = 0.2 + refugeHeight;
+      const lowTop = cima - RIFUGIO_INIZIO_TETTO;
+      const lowH = lowTop + RIFUGIO_SOTTO;
+      const lowBox = new THREE.BoxGeometry(width + RIFUGIO_MARGINE * 2, lowH, 1.85);
+      lowBox.translate(0, -RIFUGIO_SOTTO + lowH * 0.5, 0.05);
+      const topH = RIFUGIO_INIZIO_TETTO + RIFUGIO_SOPRA;
+      const topBox = new THREE.BoxGeometry(
+        width + (REFUGE_SIDE_MARGIN + RIFUGIO_MARGINE) * 2,
+        topH,
+        2.15
+      );
+      topBox.translate(0, lowTop + topH * 0.5, 0.05);
+      const e1 = new THREE.EdgesGeometry(lowBox);
+      const e2 = new THREE.EdgesGeometry(topBox);
+      lowBox.dispose();
+      topBox.dispose();
+      const merged = mergeGeometries([e1, e2], false);
+      e1.dispose();
+      e2.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
   getRefugeDebugZoneGeo(width, depth, refugeHeight) {
     const key = `refuge_dbg_${width.toFixed(2)}_${depth.toFixed(2)}_${refugeHeight.toFixed(2)}`;
     if (!this.geoCache[key]) {
@@ -520,11 +555,13 @@ export class PlatformManager {
     }
     this.highestY = startY;
     const isCpStart = Boolean(startOptions?.isRest);
-    const startW = isCpStart ? 4.2 : 5.0;
+    const startW = isCpStart ? 3.4 : 5.0;
     const startS =
       startOptions?.s !== undefined ? this.clampInsideFace(startOptions.s, startW * 0.5) : 3.0;
     this.lastS = startS;
     this.lastIsCorner = false;
+    this.ultimoRifugio = null;
+    this.ultimoRifugioY = isCpStart ? startY : -Infinity;
     this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
@@ -541,7 +578,7 @@ export class PlatformManager {
     if (this.approachSprite) this.approachSprite.visible = false;
 
     // Piattaforma di partenza (balcone iniziale o Rifugio checkpoint)
-    this.spawnPlatform({
+    const startPlat = this.spawnPlatform({
       s: startS,
       y: startY,
       width: startW,
@@ -550,6 +587,9 @@ export class PlatformManager {
       isRest: isCpStart,
       isMainPath: true,
     });
+    if (isCpStart) {
+      this.ultimoRifugio = startPlat;
+    }
   }
 
   clampInsideFace(s, halfWidth) {
@@ -565,6 +605,41 @@ export class PlatformManager {
     return wrapS(face * FACE_WIDTH + FACE_WIDTH * 0.5);
   }
 
+  // Vero se l'ingombro [s ± (halfWidth + range)] alla quota y tocca il volume riservato di un Rifugio
+  volumeRifugioOccupato(s, y, halfWidth, range = 0, ignorePlat = null) {
+    for (let i = 0; i < this.platforms.length; i++) {
+      const r = this.platforms[i];
+      if (!r.isRest || r.broken || r === ignorePlat) continue;
+      const cima = r.y + r.topOffset + (r.refugeHeight || 4.8);
+      if (y < r.y - RIFUGIO_SOTTO || y > cima + RIFUGIO_SOPRA) continue;
+      const semi =
+        y < cima - RIFUGIO_INIZIO_TETTO
+          ? r.halfWidth + RIFUGIO_MARGINE
+          : r.halfWidth + REFUGE_SIDE_MARGIN + RIFUGIO_MARGINE;
+      if (Math.abs(shortestSDiff(s, r.s)) < semi + halfWidth + range) return true;
+    }
+    return false;
+  }
+
+  spazioLiberoPerRifugio(s, y, halfWidth, refugeHeight) {
+    const cima = y + 0.2 + refugeHeight;
+    for (let i = 0; i < this.platforms.length; i++) {
+      const p = this.platforms[i];
+      if (p.broken) continue;
+      if (p.y < y - RIFUGIO_SOTTO || p.y > cima + RIFUGIO_SOPRA) continue;
+      const semi =
+        p.y < cima - RIFUGIO_INIZIO_TETTO
+          ? halfWidth + RIFUGIO_MARGINE
+          : halfWidth + REFUGE_SIDE_MARGIN + RIFUGIO_MARGINE;
+      const pS = p.type === 'moving' ? p.baseS : p.s;
+      const pR = p.type === 'moving' ? p.range : 0;
+      if (Math.abs(shortestSDiff(s, pS)) < semi + p.halfWidth + pR) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   spazioLibero(s, y, halfWidth, range = 0, ignorePlat = null) {
     for (let i = 0; i < this.platforms.length; i++) {
       const p = this.platforms[i];
@@ -576,6 +651,9 @@ export class PlatformManager {
       if (Math.abs(shortestSDiff(s, pS)) < minSep) {
         return false;
       }
+    }
+    if (this.volumeRifugioOccupato(s, y, halfWidth, range, ignorePlat)) {
+      return false;
     }
     return true;
   }
@@ -730,7 +808,12 @@ export class PlatformManager {
       }
       let nextY = this.highestY + dy;
 
-      const dir = this.rng() < 0.72 ? 1 : -1;
+      const ref = this.ultimoRifugio;
+      const refCima = ref ? ref.y + ref.topOffset + (ref.refugeHeight || 4.8) : -Infinity;
+      const inRefugeExitBand = Boolean(ref && !ref.broken && nextY <= refCima + RIFUGIO_SOPRA);
+      const refLocal = ref ? wrapS(ref.s) % FACE_WIDTH : 3.0;
+      const refugeExitDir = refLocal <= 3.0 ? -1 : 1;
+      const dir = inRefugeExitBand ? refugeExitDir : (this.rng() < 0.72 ? 1 : -1);
       const stepS = (2.1 + this.rng() * 2.4) * dir;
       let nextS = wrapS(this.lastS + stepS);
 
@@ -759,27 +842,30 @@ export class PlatformManager {
       const lateDiff = Math.max(0, Math.min(1, (this.highestY - 220) / 280));
       const earlyBonus = this.highestY < 40 ? 0.35 : 0;
       const isCheckpointRest = nextY >= this.nextCheckpointRestY;
-      const isRest = isCheckpointRest || nextY >= this.nextRestY;
+      const canNormalRest =
+        nextY >= this.nextRestY &&
+        nextY - this.ultimoRifugioY >= 12 &&
+        this.nextCheckpointRestY - nextY >= 12;
+      let isRest = isCheckpointRest || canNormalRest;
       if (isCheckpointRest) {
         this.nextCheckpointRestY += 50;
       }
       if (isRest) {
         type = 'balcony';
-        if (nextY >= this.nextRestY) {
-          this.nextRestY = nextY + 25 + this.rng() * 10;
-        }
       }
       const minWidth = 1.45 - lateDiff * 0.15;
       const assistBonus = saveManager.data.settings.jumpAssist ? 0.35 : 0;
-      const width = (isRest
-        ? 4.5
-        : this.isBeginner && this.highestY < 40
-          ? 2.8
-          : Math.max(
-              minWidth,
-              (type === 'balcony' ? 2.2 : 2.0) + earlyBonus - difficulty * 0.35 - lateDiff * 0.2
-            )) + (isRest ? 0 : assistBonus);
-      const halfWidth = width * 0.5;
+      const computeWidth = (restFlag, t) =>
+        (restFlag
+          ? 3.4
+          : this.isBeginner && this.highestY < 40
+            ? 2.8
+            : Math.max(
+                minWidth,
+                (t === 'balcony' ? 2.2 : 2.0) + earlyBonus - difficulty * 0.35 - lateDiff * 0.2
+              )) + (restFlag ? 0 : assistBonus);
+      let width = computeWidth(isRest, type);
+      let halfWidth = width * 0.5;
 
       // Calcola posizione valida: dentro la faccia (o agganciata allo spigolo), raggiungibile e con spazio libero
       const resolvePosition = (candS, candY) => {
@@ -788,15 +874,17 @@ export class PlatformManager {
         let cIdx = 0;
 
         if (isRest) {
-          // Rifugio: sempre dritto, centrato sulla faccia (local 2.5..3.5) e raggiungibile
+          // Rifugio: sempre dritto, local 1.8..4.2, spostato verso lo spigolo di uscita e raggiungibile
           const ws = wrapS(candS);
           const face = Math.floor(ws / FACE_WIDTH);
-          const local = Math.max(2.5, Math.min(3.5, ws - face * FACE_WIDTH));
+          const minL = dir > 0 ? 3.5 : 1.8;
+          const maxL = dir > 0 ? 4.2 : 2.5;
+          const local = Math.max(minL, Math.min(maxL, ws - face * FACE_WIDTH));
           sPos = wrapS(face * FACE_WIDTH + local);
           if (Math.abs(shortestSDiff(this.lastS, sPos)) > distanzaMassimaSalto(this.lastS, sPos, this.lastIsCorner, false)) {
             const lastFace = Math.floor(wrapS(this.lastS) / FACE_WIDTH);
             const lastLocal = wrapS(this.lastS) - lastFace * FACE_WIDTH;
-            const targetLocal = lastLocal <= 3.0 ? 2.5 : 3.5;
+            const targetLocal = lastLocal <= 3.0 ? 2.0 : 4.0;
             sPos = wrapS(lastFace * FACE_WIDTH + targetLocal);
           }
           return { sPos, corner: false, cIdx: 0 };
@@ -809,15 +897,28 @@ export class PlatformManager {
             Math.abs(sPos - cornerS),
             PERIMETER - Math.abs(sPos - cornerS)
           );
+          const cornerHalf = Math.max(1.15, width * 0.72);
           if (
             distToCorner < halfWidth + 0.35 &&
             !this.hasAwningBelow(cornerS, candY) &&
+            !(inRefugeExitBand && this.volumeRifugioOccupato(cornerS, candY, cornerHalf)) &&
             Math.abs(shortestSDiff(this.lastS, cornerS)) <=
               distanzaMassimaSalto(this.lastS, cornerS, this.lastIsCorner, true)
           ) {
             corner = true;
             cIdx = nearestCorner;
             sPos = cornerS;
+          }
+        }
+
+        if (inRefugeExitBand && !corner) {
+          const semi =
+            candY < refCima - RIFUGIO_INIZIO_TETTO
+              ? ref.halfWidth + RIFUGIO_MARGINE
+              : ref.halfWidth + REFUGE_SIDE_MARGIN + RIFUGIO_MARGINE;
+          const minSep = semi + halfWidth + 0.05;
+          if (Math.abs(shortestSDiff(sPos, ref.s)) < minSep) {
+            sPos = wrapS(ref.s + refugeExitDir * minSep);
           }
         }
 
@@ -838,8 +939,10 @@ export class PlatformManager {
           ) {
             const nearestCorner = Math.round(sPos / FACE_WIDTH) % 4;
             const cornerS = nearestCorner * FACE_WIDTH;
+            const cornerHalf = Math.max(1.15, width * 0.72);
             if (
               !this.hasAwningBelow(cornerS, candY) &&
+              !(inRefugeExitBand && this.volumeRifugioOccupato(cornerS, candY, cornerHalf)) &&
               Math.abs(shortestSDiff(this.lastS, cornerS)) <=
                 distanzaMassimaSalto(this.lastS, cornerS, this.lastIsCorner, true)
             ) {
@@ -862,6 +965,50 @@ export class PlatformManager {
         }
         return { sPos, corner, cIdx };
       };
+
+      if (isRest) {
+        const refugeH = altezzaRifugio(biome.gravityScale);
+        let restPos = resolvePosition(nextS, nextY);
+        if (!this.spazioLiberoPerRifugio(restPos.sPos, nextY, halfWidth, refugeH)) {
+          const f = Math.floor(wrapS(restPos.sPos) / FACE_WIDTH);
+          const l = wrapS(restPos.sPos) - f * FACE_WIDTH;
+          const altS = wrapS(f * FACE_WIDTH + (FACE_WIDTH - l));
+          if (
+            Math.abs(shortestSDiff(this.lastS, altS)) <=
+              distanzaMassimaSalto(this.lastS, altS, this.lastIsCorner, false) &&
+            this.spazioLiberoPerRifugio(altS, nextY, halfWidth, refugeH)
+          ) {
+            nextS = altS;
+          } else if (!isCheckpointRest) {
+            isRest = false;
+            this.nextRestY = nextY + 0.1;
+            type = pickWeightedType(biome.weights, this.rng);
+            if (this.isBeginner && this.highestY < 40) type = 'balcony';
+            else if (this.highestY < 15 && type === 'moving') type = 'balcony';
+            if (RISKY_TYPES.has(this.lastMainType) && RISKY_TYPES.has(type)) type = 'balcony';
+            width = computeWidth(false, type);
+            halfWidth = width * 0.5;
+          } else {
+            const cima = nextY + 0.2 + refugeH;
+            for (let i = this.platforms.length - 1; i >= 0; i--) {
+              const op = this.platforms[i];
+              if (op.isMainPath || op.isStarter || op.broken) continue;
+              if (op.y < nextY - RIFUGIO_SOTTO || op.y > cima + RIFUGIO_SOPRA) continue;
+              const semi =
+                op.y < cima - RIFUGIO_INIZIO_TETTO
+                  ? halfWidth + RIFUGIO_MARGINE
+                  : halfWidth + REFUGE_SIDE_MARGIN + RIFUGIO_MARGINE;
+              const opS = op.type === 'moving' ? op.baseS : op.s;
+              const opR = op.type === 'moving' ? op.range : 0;
+              if (Math.abs(shortestSDiff(restPos.sPos, opS)) < semi + op.halfWidth + opR) {
+                this.scene.remove(op.group);
+                this.disposeGroup(op.group);
+                this.platforms.splice(i, 1);
+              }
+            }
+          }
+        }
+      }
 
       let finalPos = resolvePosition(nextS, nextY);
       let range = type === 'moving' ? 1.8 + this.rng() * 0.8 : 0;
@@ -897,17 +1044,15 @@ export class PlatformManager {
           placed = true;
           break;
         }
-        if (type === 'moving' && vTry === 4) {
-          type = 'balcony';
-          range = 0;
-          finalPos = resolvePosition(nextS, nextY);
-          break;
-        }
         if (nextY + 0.4 > maxMainY) break;
         nextY += 0.4;
       }
 
       if (!placed) {
+        if (type === 'moving') {
+          type = 'balcony';
+          range = 0;
+        }
         nextY = Math.min(nextY, maxMainY);
         finalPos = resolvePosition(nextS, nextY);
         const effHalf = finalPos.corner ? Math.max(1.15, width * 0.72) : halfWidth;
@@ -929,7 +1074,7 @@ export class PlatformManager {
       const isCorner = finalPos.corner;
       const cornerIndex = finalPos.cIdx;
 
-      this.spawnPlatform({
+      const spawned = this.spawnPlatform({
         s: nextS,
         y: nextY,
         width,
@@ -940,6 +1085,11 @@ export class PlatformManager {
         isRest,
         range,
       });
+      if (isRest) {
+        this.ultimoRifugio = spawned;
+        this.ultimoRifugioY = nextY;
+        this.nextRestY = nextY + 25 + this.rng() * 10;
+      }
 
       // Piattaforma alternativa occasionale sulla faccia successiva (+1)
       if (this.rng() < 0.25) {
@@ -1127,6 +1277,15 @@ export class PlatformManager {
           );
           group.add(dbgWire);
           extra.refugeDebugWire = dbgWire;
+          const resMat = this.getSharedMat('refuge_res_wire', () =>
+            new THREE.LineBasicMaterial({ color: 0xe879f9 })
+          );
+          const resWire = new THREE.LineSegments(
+            this.getRefugeDebugReservedGeo(width, refugeHeight),
+            resMat
+          );
+          group.add(resWire);
+          extra.refugeReservedWire = resWire;
         }
       } else if (type === 'balcony') {
         const slabMat = this.getSharedMat(isStarter ? 'balcony_starter' : 'balcony', () =>
@@ -1593,8 +1752,18 @@ export class PlatformManager {
         );
         p.group.add(dbgWire);
         p.refugeDebugWire = dbgWire;
+        const resMat = this.getSharedMat('refuge_res_wire', () =>
+          new THREE.LineBasicMaterial({ color: 0xe879f9 })
+        );
+        const resWire = new THREE.LineSegments(
+          this.getRefugeDebugReservedGeo(p.width, refugeHeight),
+          resMat
+        );
+        p.group.add(resWire);
+        p.refugeReservedWire = resWire;
       } else if (p.refugeDebugWire) {
         p.refugeDebugWire.visible = this.debugShowRefugeZone;
+        if (p.refugeReservedWire) p.refugeReservedWire.visible = this.debugShowRefugeZone;
       }
     }
   }
