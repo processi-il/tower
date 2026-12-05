@@ -326,3 +326,49 @@ export function createFasciaPerfettaTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createEmblemaRifugioTexture(colorblind = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 64, 72);
+
+  const traceShield = (inset) => {
+    const l = 6 + inset;
+    const r = 58 - inset;
+    const t = 6 + inset;
+    const m = 40 - inset * 0.3;
+    const b = 66 - inset;
+    ctx.beginPath();
+    ctx.moveTo(32, t);
+    ctx.lineTo(r, t + 8);
+    ctx.lineTo(r, m);
+    ctx.quadraticCurveTo(r, b - 10, 32, b);
+    ctx.quadraticCurveTo(l, b - 10, l, m);
+    ctx.lineTo(l, t + 8);
+    ctx.closePath();
+  };
+
+  // Contorno scuro #0f172a (4 px o 6 px con Colori distinguibili)
+  traceShield(0);
+  ctx.fillStyle = '#0f172a';
+  ctx.fill();
+
+  // Bordo dorato #facc15
+  const border = colorblind ? 6 : 4;
+  traceShield(border);
+  ctx.fillStyle = '#facc15';
+  ctx.fill();
+
+  // Scudo interno bianco
+  traceShield(border + 6);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
