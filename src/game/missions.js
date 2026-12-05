@@ -188,6 +188,17 @@ export function getAchievementProgress(def) {
   return { val, tier: saved.tier };
 }
 
+export function nuovoProgressoMissione(m, run) {
+  let next = m.progress;
+  if (m.type === 'reach_m') next = Math.max(next, run.meters || 0);
+  else if (m.type === 'perfect_total') next += run.perfectLandings || 0;
+  else if (m.type === 'collect_coins') next += run.coins || 0;
+  else if (m.type === 'corner_kicks') next += run.cornerKicks || 0;
+  else if (m.type === 'no_hit') next = Math.max(next, run.noHitMeters || 0);
+  else if (m.type === 'play_games') next += 1;
+  return Math.min(m.target, next);
+}
+
 export function recordRunProgress(run) {
   ensureDailyState();
   if (run.isDebugRun || run.gameMode === 'zen') {
@@ -215,13 +226,7 @@ export function recordRunProgress(run) {
   const completedMissions = [];
   for (const m of mData.items) {
     if (m.progress >= m.target) continue;
-    if (m.type === 'reach_m') m.progress = Math.max(m.progress, run.meters);
-    else if (m.type === 'perfect_total') m.progress += run.perfectLandings || 0;
-    else if (m.type === 'collect_coins') m.progress += run.coins || 0;
-    else if (m.type === 'corner_kicks') m.progress += run.cornerKicks || 0;
-    else if (m.type === 'no_hit') m.progress = Math.max(m.progress, run.noHitMeters || 0);
-    else if (m.type === 'play_games') m.progress += 1;
-    m.progress = Math.min(m.target, m.progress);
+    m.progress = nuovoProgressoMissione(m, run);
     if (m.progress >= m.target) completedMissions.push(m);
   }
 

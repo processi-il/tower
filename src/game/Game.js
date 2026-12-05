@@ -38,7 +38,14 @@ import {
   getShieldDuration,
   getCoinBonusMultiplier,
 } from './economy.js';
-import { markPlayedToday, recordRunProgress, getTodayKey, dateToSeed } from './missions.js';
+import {
+  markPlayedToday,
+  recordRunProgress,
+  nuovoProgressoMissione,
+  ensureDailyState,
+  getTodayKey,
+  dateToSeed,
+} from './missions.js';
 import {
   CHEST_TYPES,
   ensureChestState,
@@ -542,6 +549,29 @@ export class Game {
       this.vitePerse = 0;
       this.seriePerfetti = 0;
       this.serieMaxPerfetti = 0;
+      this.missionCheckTimer = 0;
+      this._missionRunSnapshot = this._missionRunSnapshot || {
+        meters: 0,
+        perfectLandings: 0,
+        coins: 0,
+        cornerKicks: 0,
+        noHitMeters: 0,
+      };
+      if (this.gameMode !== 'zen' && !this.isDebugRun) {
+        ensureDailyState();
+        this.activeMissions = (saveManager.data.missions?.items || [])
+          .filter((m) => m.progress < m.target && m.type !== 'play_games')
+          .map((m) => ({
+            id: m.id,
+            title: m.title,
+            type: m.type,
+            progress: m.progress,
+            target: m.target,
+            notified: false,
+          }));
+      } else {
+        this.activeMissions = [];
+      }
       this.furiaAttiva = false;
       this.furiaTimer = 0;
       this.furieAttivate = 0;
@@ -2952,6 +2982,35 @@ export class Game {
         sound.setMusicState(ms);
       }
       this.updateHUD();
+
+      if (this.activeMissions?.length > 0 && !this.isDebugRun && this.gameMode !== 'zen') {
+        this.missionCheckTimer = (this.missionCheckTimer || 0) + dt;
+        if (this.missionCheckTimer >= 0.5) {
+          this.missionCheckTimer = 0;
+          const snap = this._missionRunSnapshot;
+          snap.meters = hMeters;
+          snap.perfectLandings = this.perfectLandings;
+          snap.coins = this.runCoins;
+          snap.cornerKicks = this.cornerKicksCount;
+          snap.noHitMeters = this.hadHitThisRun ? this.noHitMeters : hMeters;
+          for (let i = 0; i < this.activeMissions.length; i++) {
+            const m = this.activeMissions[i];
+            if (m.notified) continue;
+            if (nuovoProgressoMissione(m, snap) >= m.target) {
+              m.notified = true;
+              this.notificaInPartita(
+                'Missione completata!',
+                m.title,
+                3,
+                'avviso',
+                `Missione completata: ${m.title}`,
+                2200
+              );
+              sound.missionComplete();
+            }
+          }
+        }
+      }
 
       if (this.bannerTimer > 0) {
         this.bannerTimer -= dt;
