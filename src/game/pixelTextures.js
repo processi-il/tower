@@ -306,3 +306,23 @@ export function createRefugeShieldTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createFasciaPerfettaTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 16;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 64, 16);
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+  ctx.fillRect(0, 0, 64, 16);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, 3, 16);
+  ctx.fillRect(61, 0, 3, 16);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(31, 0, 2, 16);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

@@ -284,6 +284,7 @@ export function initDebugPanel(game) {
       ['bersaglio', 'Bersaglio'],
       ['ripartenzaRapida', 'Ripartenza rapida'],
       ['spigoloCostante', 'Spigolo senza accelerazione'],
+      ['zonaPerfettaLarga', 'Zona perfetta larga'],
     ];
     const boolRows = boolKeys
       .map(

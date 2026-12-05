@@ -18,10 +18,12 @@ import {
   createFragileAwningTexture,
   createBlinkStripeTexture,
   createRefugeShieldTexture,
+  createFasciaPerfettaTexture,
 } from './pixelTextures.js';
 import { saveManager, isReducedFlashes, isReducedMotion, isColorblindMode } from './save.js';
 import { sound } from './audio.js';
 import { varianti } from './varianti.js';
+import { raggioPerfetto } from './perfetto.js';
 
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
@@ -157,17 +159,20 @@ export class PlatformManager {
     this._tmpColorB = new THREE.Color();
     this._tmpApproachTr = {};
 
-    // Bersaglio al centro delle piattaforme (Parte F4: 1 InstancedMesh, pool 24)
-    this.bersaglioGeo = new THREE.RingGeometry(0.24, 0.35, 20);
+    // Fascia perfetta al centro delle piattaforme (1 InstancedMesh, pool 32)
+    this.bersaglioGeo = new THREE.PlaneGeometry(1, 1);
     this.bersaglioGeo.rotateX(-Math.PI / 2);
+    this.bersaglioTex = createFasciaPerfettaTexture();
     this.bersaglioMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
+      map: this.bersaglioTex,
       transparent: true,
-      opacity: 0.85,
+      opacity: 1.0,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
-    this.bersaglioMesh = new THREE.InstancedMesh(this.bersaglioGeo, this.bersaglioMat, 24);
+    this.bersaglioMesh = new THREE.InstancedMesh(this.bersaglioGeo, this.bersaglioMat, 32);
     this.bersaglioMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.bersaglioMesh.frustumCulled = false;
     this.bersaglioMesh.count = 0;
@@ -1506,20 +1511,63 @@ export class PlatformManager {
     if (varianti.bersaglio && this.bersaglioMesh) {
       const camY = cullBelowY + 24;
       const principiante = (saveManager.data?.stats?.gamesPlayed || 0) < 10;
-      this.bersaglioMat.opacity = principiante ? 0.85 : 0.38;
+      this.bersaglioMat.opacity = principiante ? 1.0 : 0.6;
+      const offset = 0.68;
       let idx = 0;
-      for (let i = 0; i < this.platforms.length && idx < 24; i++) {
+      const setFaceInstance = (sVal, yVal, scaleX) => {
+        const ws = wrapS(sVal);
+        const face = Math.floor(ws / FACE_WIDTH);
+        const local = ws - face * FACE_WIDTH;
+        const u = local - TOWER_HALF;
+        let bx = 0;
+        let bz = 0;
+        let rotY = 0;
+        if (face === 0) {
+          bx = u;
+          bz = TOWER_HALF + offset;
+          rotY = 0;
+        } else if (face === 1) {
+          bx = TOWER_HALF + offset;
+          bz = -u;
+          rotY = Math.PI / 2;
+        } else if (face === 2) {
+          bx = -u;
+          bz = -TOWER_HALF - offset;
+          rotY = Math.PI;
+        } else {
+          bx = -TOWER_HALF - offset;
+          bz = u;
+          rotY = -Math.PI / 2;
+        }
+        this._bersaglioDummy.position.set(bx, yVal, bz);
+        this._bersaglioDummy.rotation.set(0, rotY, 0);
+        this._bersaglioDummy.scale.set(scaleX, 1, 1.15);
+        this._bersaglioDummy.updateMatrix();
+        this.bersaglioMesh.setMatrixAt(idx++, this._bersaglioDummy.matrix);
+      };
+
+      for (let i = 0; i < this.platforms.length && idx < 32; i++) {
         const p = this.platforms[i];
         if (p.broken) continue;
         if (p.type === 'awning' || p.type === 'fan') continue;
         if (p.type === 'blink' && !p.solid) continue;
         if (p.y < camY - 10 || p.y > camY + 18) continue;
-        const tr = getPerimeterTransformInto(p.s, 0.68, this._bersaglioTr);
-        this._bersaglioDummy.position.set(tr.x, p.y + p.topOffset + (p.isCorner ? 0.022 : 0.015), tr.z);
-        this._bersaglioDummy.rotation.set(0, tr.angle, 0);
-        this._bersaglioDummy.scale.setScalar(1);
-        this._bersaglioDummy.updateMatrix();
-        this.bersaglioMesh.setMatrixAt(idx++, this._bersaglioDummy.matrix);
+        const r = raggioPerfetto(p);
+        const yPos = p.y + p.topOffset + 0.012;
+        if (p.isCorner) {
+          if (idx + 2 > 32) break;
+          setFaceInstance(p.s - r * 0.5, yPos, r);
+          setFaceInstance(p.s + r * 0.5, yPos, r);
+        } else if (p.type === 'moving') {
+          const tr = getPerimeterTransformInto(p.s, offset, this._bersaglioTr);
+          this._bersaglioDummy.position.set(tr.x, yPos, tr.z);
+          this._bersaglioDummy.rotation.set(0, tr.angle, 0);
+          this._bersaglioDummy.scale.set(2 * r, 1, 1.15);
+          this._bersaglioDummy.updateMatrix();
+          this.bersaglioMesh.setMatrixAt(idx++, this._bersaglioDummy.matrix);
+        } else {
+          setFaceInstance(p.s, yPos, 2 * r);
+        }
       }
       this.bersaglioMesh.count = idx;
       this.bersaglioMesh.visible = idx > 0;

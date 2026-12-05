@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BIOMES, GARDEN_BIOME, getBiomeForHeight } from './biomes.js';
 import { PlatformManager, distanzaMassimaSalto } from './platforms.js';
+import { raggioPerfetto } from './perfetto.js';
 import { TowerBuilder } from './towerBuilder.js';
 import { AmbientManager } from './ambient.js';
 import { HazardManager } from './hazards.js';
@@ -1786,7 +1787,7 @@ export class Game {
                 this.lastComboPlatId = plat.id;
                 this.lastComboPlatY = plat.y;
               }
-              const isPerfect = isNewHigherPlat && distS <= 0.35;
+              const isPerfect = isNewHigherPlat && distS <= raggioPerfetto(plat);
               if (isPerfect) {
                 this.perfectLandings += 1;
                 this.combo += 1;

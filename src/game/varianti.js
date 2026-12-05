@@ -12,6 +12,7 @@ export const VARIANTI_PREDEFINITE = Object.freeze({
   bersaglio: true,
   ripartenzaRapida: true,
   spigoloCostante: true,
+  zonaPerfettaLarga: true,
 });
 
 function caricaVarianti() {
@@ -27,7 +28,7 @@ function caricaVarianti() {
       if (parsed.camera === 'attuale' || parsed.camera === 'B' || parsed.camera === 'C') {
         base.camera = parsed.camera;
       }
-      for (const k of ['avvisiCompatti', 'minaccia', 'furia', 'bersaglio', 'ripartenzaRapida', 'spigoloCostante']) {
+      for (const k of ['avvisiCompatti', 'minaccia', 'furia', 'bersaglio', 'ripartenzaRapida', 'spigoloCostante', 'zonaPerfettaLarga']) {
         if (typeof parsed[k] === 'boolean') base[k] = parsed[k];
       }
     }
@@ -63,5 +64,5 @@ export function ripristinaVariantiDebug() {
 export function descriviVarianti() {
   const cam = varianti.camera === 'attuale' ? 'A' : varianti.camera;
   const b = (v) => (v ? '1' : '0');
-  return `cam${cam}-avv${b(varianti.avvisiCompatti)}-min${b(varianti.minaccia)}-fur${b(varianti.furia)}-ber${b(varianti.bersaglio)}-rip${b(varianti.ripartenzaRapida)}-spi${b(varianti.spigoloCostante)}`;
+  return `cam${cam}-avv${b(varianti.avvisiCompatti)}-min${b(varianti.minaccia)}-fur${b(varianti.furia)}-ber${b(varianti.bersaglio)}-rip${b(varianti.ripartenzaRapida)}-spi${b(varianti.spigoloCostante)}-zp${b(varianti.zonaPerfettaLarga)}`;
 }
