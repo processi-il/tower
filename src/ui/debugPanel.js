@@ -48,6 +48,7 @@ export function initDebugPanel(game) {
       <button id="dbg-sounds-toggle">🔊 Suoni</button>
       <button id="dbg-tel-toggle">📊 Telemetria</button>
       <button id="dbg-var-toggle">🎛️ Varianti</button>
+      <label style="font-size:10px;display:inline-flex;align-items:center;gap:4px;"><input id="dbg-count-obj" type="checkbox" /> Conta oggetti</label>
     </div>
     <div id="dbg-sounds-box" style="display:none;max-height:180px;overflow-y:auto;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.2);"></div>
     <div id="dbg-tel-box" style="display:none;max-height:200px;overflow-y:auto;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.2);font-size:10px;"></div>
@@ -425,13 +426,16 @@ export function initDebugPanel(game) {
         camSamples.shift();
       }
 
-      if (now - lastObjCountTime >= 2000) {
+      const countObjChk = panel.querySelector('#dbg-count-obj');
+      if (countObjChk?.checked && now - lastObjCountTime >= 2000) {
         lastObjCountTime = now;
         let count = 0;
         game.scene.traverse(() => {
           count += 1;
         });
         deepObjCount = count;
+      } else if (!countObjChk?.checked) {
+        deepObjCount = '--';
       }
 
       const elapsed = now - lastCheck;

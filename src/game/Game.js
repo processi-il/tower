@@ -1403,6 +1403,25 @@ export class Game {
     this.ui.confettiLayer.classList.remove('hidden');
   }
 
+  mostraComboCallout(testo, isBig = false) {
+    const el = this.ui.comboCallout;
+    if (!el) return;
+    el.textContent = testo;
+    el.classList.toggle('big', isBig);
+    el.classList.remove('hidden');
+    if (typeof el.animate === 'function' && !isReducedMotion()) {
+      el.style.animation = 'none';
+      el.animate(
+        [
+          { opacity: 0, transform: 'translate(-50%, 8px) scale(0.8)', offset: 0 },
+          { opacity: 1, transform: 'translate(-50%, -14px) scale(1.1)', offset: 0.25 },
+          { opacity: 0, transform: 'translate(-50%, -44px) scale(1)', offset: 1 },
+        ],
+        { duration: 700, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+      );
+    }
+  }
+
   triggerShake(intensity = 0.25, duration = 0.15) {
     if (isReducedMotion()) return;
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
@@ -1870,20 +1889,15 @@ export class Game {
                 this.comboBonus += 15 * this.combo * multFuriaCombo;
                 this.particleManager.spawnLandingDust(p.s, platTop, 'perfect');
                 sound.perfectNote(this.combo, currentBiome.id);
-                if ((appenaAttivataFuria || this.combo >= 2) && this.ui.comboCallout) {
+                if (appenaAttivataFuria || this.combo >= 2) {
                   const isMilestone =
                     appenaAttivataFuria || this.combo === 5 || this.combo === 10 || this.combo === 20;
-                  this.ui.comboCallout.textContent = appenaAttivataFuria
+                  const txt = appenaAttivataFuria
                     ? 'FURIA!'
                     : isMilestone
                       ? `PERFETTO ×${this.combo}!`
                       : `×${this.combo}!`;
-                  this.ui.comboCallout.classList.toggle('big', isMilestone);
-                  this.ui.comboCallout.classList.remove('hidden');
-                  void this.ui.comboCallout.offsetWidth;
-                  this.ui.comboCallout.style.animation = 'none';
-                  void this.ui.comboCallout.offsetWidth;
-                  this.ui.comboCallout.style.animation = '';
+                  this.mostraComboCallout(txt, isMilestone);
                 }
                 if (!appenaAttivataFuria && (this.combo === 5 || this.combo === 10 || this.combo === 20)) {
                   sound.comboMilestone();
@@ -2504,7 +2518,11 @@ export class Game {
             }
           }
           if (this.ui.powerupRingFill) {
-            this.ui.powerupRingFill.style.strokeDashoffset = String((94.25 * (1 - pct)).toFixed(1));
+            const targetDash = Math.round(94.25 * (1 - pct));
+            if (this.hudCache.powerupDash !== targetDash) {
+              this.hudCache.powerupDash = targetDash;
+              this.ui.powerupRingFill.style.strokeDashoffset = String(targetDash);
+            }
           }
         } else if (this.hudCache.powerup !== '') {
           this.hudCache.powerup = '';
