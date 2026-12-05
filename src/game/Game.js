@@ -538,6 +538,7 @@ export class Game {
       this.gardenTargetY = this.hazardRng() < 0.35 ? 85 + this.hazardRng() * 90 : -1;
       this.runElapsed = 0;
       this.runFrames = 0;
+      this.longFrames = 0;
       this.vitePerse = 0;
       this.seriePerfetti = 0;
       this.serieMaxPerfetti = 0;
@@ -1089,6 +1090,8 @@ export class Game {
       calciSpigolo: this.cornerKicksCount,
       monete: this.runCoins,
       vitePerse: this.vitePerse || 0,
+      atterraggi: this.totalLandings,
+      frameLunghi: this.longFrames || 0,
       fpsMedio,
       qualita: this.graphicsQuality,
       giorniDallaPrimaApertura: getGiorniDallaPrimaApertura(),
@@ -2472,7 +2475,8 @@ export class Game {
       this._loopActive = false;
       return;
     }
-    let dt = Math.min(0.05, Math.max(0.0001, (now - this.lastTime) / 1000));
+    const rawDtMs = Math.max(0, now - this.lastTime);
+    let dt = Math.min(0.05, Math.max(0.0001, rawDtMs / 1000));
     this.lastTime = now;
     this.elapsed += dt;
 
@@ -2550,6 +2554,7 @@ export class Game {
 
       this.runElapsed += dt;
       this.runFrames += 1;
+      if (rawDtMs > 50) this.longFrames = (this.longFrames || 0) + 1;
       const worldDt = this.powerups.slowmo > 0 ? dt * 0.6 : dt;
       this.platformManager.update(worldDt, this.elapsed, this.cameraY - 24, this.player);
       const activeWindDir = this.hazardManager.windActive > 0 ? this.hazardManager.windDir : 0;

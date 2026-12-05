@@ -752,12 +752,49 @@ setTimeout(() => {
   }
 }, 200);
 
-// Debug panel (?debug=1) + monitor qualità automatica + tutorial tick
+// Debug panel (?debug=1) + contatore pubblico leggero (?fps=1) + monitor qualità automatica + tutorial tick
 let debugPanel = null;
 if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('debug') === '1') {
   import('./ui/debugPanel.js').then(({ initDebugPanel }) => {
     debugPanel = initDebugPanel(game);
   });
+}
+
+let fpsCounterTick = null;
+if (new URLSearchParams(window.location.search).get('fps') === '1') {
+  const fpsEl = document.createElement('div');
+  fpsEl.style.cssText =
+    'position:absolute;top:calc(8px + env(safe-area-inset-top, 0px));left:8px;z-index:90;pointer-events:none;background:rgba(15,23,42,0.75);color:#e2e8f0;font:700 11px/1.3 monospace;padding:4px 7px;border-radius:6px;';
+  fpsEl.textContent = 'FPS -- | 1% -- | >50ms: 0';
+  ui.gameShell?.appendChild(fpsEl);
+  const samples = [];
+  let lastNow = performance.now();
+  let lastPrint = lastNow;
+  fpsCounterTick = (now) => {
+    const dtMs = Math.max(0.1, now - lastNow);
+    lastNow = now;
+    samples.push({ t: now, dtMs });
+    while (samples.length > 0 && now - samples[0].t > 10000) {
+      samples.shift();
+    }
+    if (now - lastPrint >= 500 && samples.length > 0) {
+      lastPrint = now;
+      let sum = 0;
+      let over50 = 0;
+      const dts = new Array(samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        const d = samples[i].dtMs;
+        sum += d;
+        if (d > 50) over50++;
+        dts[i] = d;
+      }
+      dts.sort((a, b) => b - a);
+      const avgFps = Math.round(1000 / (sum / samples.length));
+      const p1Idx = Math.max(0, Math.floor(dts.length * 0.01));
+      const p1Fps = Math.round(1000 / dts[p1Idx]);
+      fpsEl.textContent = `FPS ${avgFps} | 1% ${p1Fps} | >50ms: ${over50}`;
+    }
+  };
 }
 
 let lowFpsTimer = 0;
@@ -779,6 +816,7 @@ const tutorialTickState = {
 
 game.onFrameTick = (now, dt) => {
   debugPanel?.tick(now);
+  fpsCounterTick?.(now);
 
   if (game.state === 'playing' && !document.hidden) {
     tutorialTickState.moved = Math.abs(game.player.vs) > 0.5;
