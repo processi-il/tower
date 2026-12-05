@@ -56,7 +56,7 @@ Gioco platform 3D infinito (Three.js + Vite) in cui il giocatore sale lungo il p
   - `CAMERA_SPRING_K = 8.0`, `CAMERA_Y_SPRING_K = 6.0`, `CAMERA_MAX_ANG_VEL = Math.PI` (180°/s)
   - Preset `C` predefinito: raggio `18.5`, altezza `5.5`, mira `2.4`, FOV `52` (+2,5 m vertigine in 0,6 s su tenda/ventola/razzo)
 - **Minaccia e Furia**:
-  - Minaccia che sale da 30 m (esclusi principiante, tutorial, Zen, Giardino): `v = (0.55 + 0.95 * clamp((quota - 30)/470, 0, 1)) * 0.5` m/s (`×0.5` al Rifugio, `×0.6` con Rallentatore), rincorsa a `6.8` m sotto `cameraY`
+  - Minaccia che sale da 30 m (esclusi principiante, tutorial, Zen, Giardino): `v = (0.55 + 0.95 * clamp((quota - 30)/470, 0, 1)) * 0.25` m/s (`×0.5` al Rifugio, `×0.6` con Rallentatore), rincorsa a `8.2` m sotto `cameraY`
   - Furia: attiva a 5 perfetti di fila, durata 6 s (si spegne con atterraggio non perfetto, colpo o scadenza timer); salto `×1.08` (escluso Rifugio), monete `×2`, combo `×2`
 
 ## Preset di qualità e regole di prestazione
