@@ -26,6 +26,18 @@ import { varianti } from './varianti.js';
 const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
 
+export function distanzaMassimaSalto(sDa, sA, daSpigolo = false, aSpigolo = false) {
+  if (!varianti.spigoloCostante) {
+    return aSpigolo ? 5.8 : 5.6;
+  }
+  if (daSpigolo || aSpigolo) {
+    return 5.2;
+  }
+  const fDa = Math.floor(wrapS(sDa) / FACE_WIDTH);
+  const fA = Math.floor(wrapS(sA) / FACE_WIDTH);
+  return fDa === fA ? 5.6 : 4.4;
+}
+
 const REFUGE_THEMES = {
   balconies: {
     slab: 0xc26a4a,
@@ -507,6 +519,7 @@ export class PlatformManager {
     const startS =
       startOptions?.s !== undefined ? this.clampInsideFace(startOptions.s, startW * 0.5) : 3.0;
     this.lastS = startS;
+    this.lastIsCorner = false;
     this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
@@ -770,12 +783,12 @@ export class PlatformManager {
         let cIdx = 0;
 
         if (isRest) {
-          // Rifugio: sempre dritto, centrato sulla faccia (local 2.5..3.5) e raggiungibile (<= 5.6 m)
+          // Rifugio: sempre dritto, centrato sulla faccia (local 2.5..3.5) e raggiungibile
           const ws = wrapS(candS);
           const face = Math.floor(ws / FACE_WIDTH);
           const local = Math.max(2.5, Math.min(3.5, ws - face * FACE_WIDTH));
           sPos = wrapS(face * FACE_WIDTH + local);
-          if (Math.abs(shortestSDiff(this.lastS, sPos)) > 5.6) {
+          if (Math.abs(shortestSDiff(this.lastS, sPos)) > distanzaMassimaSalto(this.lastS, sPos, this.lastIsCorner, false)) {
             const lastFace = Math.floor(wrapS(this.lastS) / FACE_WIDTH);
             const lastLocal = wrapS(this.lastS) - lastFace * FACE_WIDTH;
             const targetLocal = lastLocal <= 3.0 ? 2.5 : 3.5;
@@ -794,7 +807,8 @@ export class PlatformManager {
           if (
             distToCorner < halfWidth + 0.35 &&
             !this.hasAwningBelow(cornerS, candY) &&
-            Math.abs(shortestSDiff(this.lastS, cornerS)) <= 5.8
+            Math.abs(shortestSDiff(this.lastS, cornerS)) <=
+              distanzaMassimaSalto(this.lastS, cornerS, this.lastIsCorner, true)
           ) {
             corner = true;
             cIdx = nearestCorner;
@@ -803,20 +817,26 @@ export class PlatformManager {
         }
 
         const dFromPrev = shortestSDiff(this.lastS, sPos);
-        if (Math.abs(dFromPrev) > 5.8) {
-          sPos = wrapS(this.lastS + Math.sign(dFromPrev) * 5.6);
+        const maxDist = distanzaMassimaSalto(this.lastS, sPos, this.lastIsCorner, corner);
+        if (Math.abs(dFromPrev) > maxDist) {
+          const maxNoCorner = distanzaMassimaSalto(this.lastS, sPos, this.lastIsCorner, false);
+          sPos = wrapS(this.lastS + Math.sign(dFromPrev) * Math.min(maxDist, maxNoCorner));
           corner = false;
         }
 
         if (!corner && type !== 'moving') {
           sPos = this.clampInsideFace(sPos, halfWidth);
           // Se il clamp ha reso la piattaforma troppo lontana, prova lo spigolo vicino o avvicina a lastS
-          if (Math.abs(shortestSDiff(this.lastS, sPos)) > 5.8) {
+          if (
+            Math.abs(shortestSDiff(this.lastS, sPos)) >
+            distanzaMassimaSalto(this.lastS, sPos, this.lastIsCorner, false)
+          ) {
             const nearestCorner = Math.round(sPos / FACE_WIDTH) % 4;
             const cornerS = nearestCorner * FACE_WIDTH;
             if (
               !this.hasAwningBelow(cornerS, candY) &&
-              Math.abs(shortestSDiff(this.lastS, cornerS)) <= 5.8
+              Math.abs(shortestSDiff(this.lastS, cornerS)) <=
+                distanzaMassimaSalto(this.lastS, cornerS, this.lastIsCorner, true)
             ) {
               corner = true;
               cIdx = nearestCorner;
@@ -826,6 +846,12 @@ export class PlatformManager {
                 wrapS(this.lastS + Math.sign(shortestSDiff(this.lastS, sPos)) * 3.2),
                 halfWidth
               );
+              if (
+                Math.abs(shortestSDiff(this.lastS, sPos)) >
+                distanzaMassimaSalto(this.lastS, sPos, this.lastIsCorner, false)
+              ) {
+                sPos = this.clampInsideFace(this.lastS, halfWidth);
+              }
             }
           }
         }
@@ -946,6 +972,7 @@ export class PlatformManager {
 
       this.highestY = nextY;
       this.lastS = nextS;
+      this.lastIsCorner = isCorner;
       this.lastMainType = type;
     }
   }

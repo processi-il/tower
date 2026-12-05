@@ -7,6 +7,7 @@ export const PERIMETER = FACE_WIDTH * 4.0; // 24.0
 export const GRAVITY = -32.0;
 export const JUMP_VEL = 13.8;
 export const REFUGE_SIDE_MARGIN = 0.5;
+export const OFFSET_GIOCATORE = 0.78;
 
 let _refugePlayerHeight = 1.45;
 export function setRefugePlayerHeight(h) {
@@ -100,4 +101,33 @@ export function getPerimeterTransformInto(s, offset = 0.75, out = {}) {
 
 export function getPerimeterTransform(s, offset = 0.75) {
   return getPerimeterTransformInto(s, offset, {});
+}
+
+// Fattore di velocità attorno allo spigolo: 1 / (metri di percorso 3D per metro di s)
+const ZONA_SPIGOLO = 0.55; // deve restare uguale a `blend` di getPerimeterTransformInto
+const PASSI_SPIGOLO = 55;
+const _fattoreSpigolo = new Float32Array(PASSI_SPIGOLO + 1);
+{
+  const a = {};
+  const b = {};
+  const h = 0.002;
+  for (let i = 0; i <= PASSI_SPIGOLO; i++) {
+    // l'ultimo campione resta dentro la zona: al bordo il percorso ha un gomito
+    const d = Math.min(ZONA_SPIGOLO - 2 * h, (i / PASSI_SPIGOLO) * ZONA_SPIGOLO);
+    const s = FACE_WIDTH - d; // spigolo tra faccia 0 e faccia 1
+    getPerimeterTransformInto(s - h, OFFSET_GIOCATORE, a);
+    getPerimeterTransformInto(s + h, OFFSET_GIOCATORE, b);
+    const v = Math.hypot(b.x - a.x, b.z - a.z) / (2 * h);
+    _fattoreSpigolo[i] = 1 / Math.max(1, v);
+  }
+}
+
+export function fattoreVelocitaSpigolo(s) {
+  const local = wrapS(s) % FACE_WIDTH;
+  const d = Math.min(local, FACE_WIDTH - local);
+  if (d >= ZONA_SPIGOLO) return 1;
+  const x = (d / ZONA_SPIGOLO) * PASSI_SPIGOLO;
+  const i = Math.floor(x);
+  const j = Math.min(PASSI_SPIGOLO, i + 1);
+  return _fattoreSpigolo[i] + (_fattoreSpigolo[j] - _fattoreSpigolo[i]) * (x - i);
 }

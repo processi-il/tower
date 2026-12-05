@@ -283,6 +283,7 @@ export function initDebugPanel(game) {
       ['furia', 'Furia'],
       ['bersaglio', 'Bersaglio'],
       ['ripartenzaRapida', 'Ripartenza rapida'],
+      ['spigoloCostante', 'Spigolo senza accelerazione'],
     ];
     const boolRows = boolKeys
       .map(

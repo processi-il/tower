@@ -43,7 +43,7 @@ globalThis.localStorage = {
 };
 
 const THREE = await import('three');
-const { PlatformManager } = await import('../src/game/platforms.js');
+const { PlatformManager, distanzaMassimaSalto } = await import('../src/game/platforms.js');
 const { getBiomeForHeight } = await import('../src/game/biomes.js');
 const { FACE_WIDTH, shortestSDiff, wrapS } = await import('../src/game/towerMath.js');
 
@@ -62,6 +62,22 @@ let fuoriSpigoloRest = 0;
 let fermeSovrapposte = 0;
 let impilateVicine = 0;
 let nonOrdinate = 0;
+let saltiOltrePortata = 0;
+
+function checkMainJumps(plats) {
+  const main = plats
+    .filter((p) => p.isMainPath && !p.broken)
+    .sort((a, b) => a.y - b.y);
+  for (let i = 1; i < main.length; i++) {
+    const prev = main[i - 1];
+    const curr = main[i];
+    const ds = Math.abs(shortestSDiff(prev.s, curr.s));
+    const maxD = distanzaMassimaSalto(prev.s, curr.s, prev.isCorner, curr.isCorner);
+    if (ds > maxD + 1e-6) {
+      saltiOltrePortata++;
+    }
+  }
+}
 
 function checkPlats(plats) {
   totalPlats += plats.length;
@@ -142,7 +158,8 @@ function simulateRockets(seed) {
         if (nextMain) {
           const ds = shortestSDiff(best.s, nextMain.s);
           const dy = nextMain.y - best.y;
-          if (Math.abs(ds) > 5.6 || dy > 2.9) {
+          const maxDs = distanzaMassimaSalto(best.s, nextMain.s, best.isCorner, nextMain.isCorner);
+          if (Math.abs(ds) > maxDs || dy > 2.9) {
             const bridgeS = pm.clampInsideFace(wrapS(best.s + ds * 0.5), 1.2);
             const bridgeY = best.y + dy * 0.5;
             if (pm.spazioLibero(bridgeS, bridgeY, 1.2)) {
@@ -160,6 +177,7 @@ for (let seed = 1; seed <= NUM_TORRI; seed++) {
   saveManager.data.settings.jumpAssist = false;
   pm.reset(0, seed * 2654435761, false);
   pm.ensureGeneratedUpTo(ALTEZZA_MAX, getBiomeForHeight);
+  checkMainJumps(pm.platforms);
   simulateRockets(seed);
   checkPlats(pm.platforms);
 
@@ -167,11 +185,13 @@ for (let seed = 1; seed <= NUM_TORRI; seed++) {
     saveManager.data.settings.jumpAssist = true;
     pm.reset(0, (seed + 1000) * 2654435761, false);
     pm.ensureGeneratedUpTo(ALTEZZA_MAX, getBiomeForHeight);
+    checkMainJumps(pm.platforms);
     checkPlats(pm.platforms);
 
     saveManager.data.settings.jumpAssist = false;
     pm.reset(0, (seed + 2000) * 2654435761, true);
     pm.ensureGeneratedUpTo(ALTEZZA_MAX, getBiomeForHeight);
+    checkMainJumps(pm.platforms);
     checkPlats(pm.platforms);
   }
 }
@@ -201,3 +221,4 @@ console.log(`- Due ferme sovrapposte (|Δy| < 0.5): ${fermeSovrapposte}`);
 console.log(`- Impilate troppo vicine (0.5 <= |Δy| < 1.6): ${impilateVicine}`);
 console.log(`- Elenco non ordinato per quota: ${nonOrdinate}`);
 console.log(`- Primo salto da checkpoint irraggiungibile: ${primoSaltoIrraggiungibile}`);
+console.log(`- Salti oltre la portata: ${saltiOltrePortata}`);

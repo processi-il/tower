@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BIOMES, GARDEN_BIOME, getBiomeForHeight } from './biomes.js';
-import { PlatformManager } from './platforms.js';
+import { PlatformManager, distanzaMassimaSalto } from './platforms.js';
 import { TowerBuilder } from './towerBuilder.js';
 import { AmbientManager } from './ambient.js';
 import { HazardManager } from './hazards.js';
@@ -17,8 +17,10 @@ import {
   GRAVITY,
   JUMP_VEL,
   REFUGE_SIDE_MARGIN,
+  OFFSET_GIOCATORE,
   setRefugePlayerHeight,
   altezzaRifugio,
+  fattoreVelocitaSpigolo,
 } from './towerMath.js';
 import { sound } from './audio.js';
 import { icon } from '../ui/icons.js';
@@ -1595,7 +1597,8 @@ export class Game {
       totalVs = p.vs + windVel;
     }
     if (Math.abs(totalVs) > 0.01) {
-      p.s = wrapS(p.s + totalVs * dt);
+      const f = varianti.spigoloCostante ? fattoreVelocitaSpigolo(p.s) : 1;
+      p.s = wrapS(p.s + totalVs * f * dt);
     }
     if (Math.abs(moveAxis) > 0.05) {
       p.facing = moveAxis > 0 ? 1 : -1;
@@ -2078,7 +2081,8 @@ export class Game {
       if (nextMain) {
         const ds = shortestSDiff(best.s, nextMain.s);
         const dy = nextMain.y - best.y;
-        if (Math.abs(ds) > 5.6 || dy > 2.9) {
+        const maxDs = distanzaMassimaSalto(best.s, nextMain.s, best.isCorner, nextMain.isCorner);
+        if (Math.abs(ds) > maxDs || dy > 2.9) {
           const bridgeS = this.platformManager.clampInsideFace(wrapS(best.s + ds * 0.5), 1.2);
           const bridgeY = best.y + dy * 0.5;
           if (this.platformManager.spazioLibero(bridgeS, bridgeY, 1.2)) {
@@ -2156,7 +2160,7 @@ export class Game {
   syncPlayerMesh(dt = 0.016) {
     const drawS = this.renderPlayerS ?? this.player.s;
     const drawY = this.renderPlayerY ?? this.player.y;
-    const tr = getPerimeterTransformInto(drawS, 0.78, this._tmpPlayerTr);
+    const tr = getPerimeterTransformInto(drawS, OFFSET_GIOCATORE, this._tmpPlayerTr);
     this.playerMesh.position.set(tr.x, drawY, tr.z);
     const targetYaw = this.player.facing > 0 ? 0 : Math.PI;
     if (this.playerVisualYaw === undefined) this.playerVisualYaw = targetYaw;
