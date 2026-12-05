@@ -2129,7 +2129,7 @@ export class Game {
       }
     }
     const quota = Math.max(30, this.player.y);
-    let vel = 0.55 + 0.95 * Math.max(0, Math.min(1, (quota - 30) / 470));
+    let vel = (0.55 + 0.95 * Math.max(0, Math.min(1, (quota - 30) / 470))) * 0.5;
     if (this.player.alRiparo) vel *= 0.5;
     if (this.powerups.slowmo > 0) vel *= 0.6;
     this.lavaY += vel * dt;
@@ -2927,7 +2927,7 @@ export class Game {
         }
       } else if (this.currentBiomeId === 'volcano' && this.gameMode !== 'zen') {
         if (this.lavaY < this.cameraY - 7.5) this.lavaY = this.cameraY - 7.5;
-        this.lavaY += dt * 1.4;
+        this.lavaY += dt * 0.7;
         if (this.lavaY > this.cameraY - 4.8) this.lavaY = this.cameraY - 4.8;
         lavaVisibile = true;
         if (this.player.y <= this.lavaY + 0.3) {
