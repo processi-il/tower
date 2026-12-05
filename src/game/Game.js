@@ -1959,6 +1959,7 @@ export class Game {
                 const multFuriaCombo = varianti.furia && this.furiaAttiva ? 2 : 1;
                 this.comboBonus += 15 * this.combo * multFuriaCombo;
                 this.particleManager.spawnLandingDust(p.s, platTop, 'perfect');
+                this.particleManager.spawnBounceRing(p.s, platTop, 0xfacc15);
                 sound.perfectNote(this.combo, currentBiome.id);
                 if (appenaAttivataFuria || this.combo >= 2) {
                   const isMilestone =
