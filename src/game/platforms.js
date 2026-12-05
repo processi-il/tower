@@ -1022,9 +1022,7 @@ export class PlatformManager {
           color: 0xd6d3d1,
           roughness: 0.95,
         });
-        extra.fragileTimer = -1;
         extra.broken = false;
-        extra.fallVel = 0;
       } else if (type === 'fan') {
         mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.25 });
       } else if (type === 'blink') {
@@ -1193,9 +1191,7 @@ export class PlatformManager {
         visualGroup.add(leftHalf, rightHalf);
         group.add(visualGroup);
         extra.visualGroup = visualGroup;
-        extra.fragileTimer = -1;
         extra.broken = false;
-        extra.fallVel = 0;
       } else if (type === 'moving') {
         const liftMat = this.getSharedMat('moving', () =>
           this.makeMat({
@@ -1356,9 +1352,14 @@ export class PlatformManager {
   triggerStep(plat) {
     if (plat.type === 'awning') {
       plat.bounceAnim = 1.0;
-    } else if (plat.type === 'fragile_awning' && plat.fragileTimer < 0) {
-      plat.fragileTimer = 0.15;
     }
+  }
+
+  rompiFragile(plat) {
+    if (!plat || plat.broken) return;
+    plat.broken = true;
+    plat.solid = false;
+    plat.group.visible = false;
   }
 
   update(dt, time, cullBelowY, player = null) {
@@ -1440,20 +1441,6 @@ export class PlatformManager {
           }
           p.mat.opacity = 0.14;
           p.mat.emissiveIntensity = 0.05;
-        }
-      }
-
-      if (p.type === 'fragile_awning' && p.fragileTimer >= 0) {
-        p.fragileTimer -= dt;
-        if (p.fragileTimer > 0 && p.visualGroup) {
-          p.visualGroup.position.x = (Math.random() - 0.5) * 0.14;
-        } else if (p.fragileTimer <= 0) {
-          p.broken = true;
-          p.fallVel -= 24 * dt;
-          p.y += p.fallVel * dt;
-          if (!p.isCorner) {
-            p.group.rotation.z += dt * 2.5;
-          }
         }
       }
 

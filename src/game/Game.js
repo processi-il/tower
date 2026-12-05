@@ -1839,7 +1839,8 @@ export class Game {
                 this.triggerShake(0.2, 0.15);
               }
               if (plat.type === 'fragile_awning') {
-                this.particleManager.spawnFragileFragments(p.s, platTop);
+                this.platformManager.rompiFragile(plat);
+                this.particleManager.spawnFragileFragments(p.s, platTop, 0x78716c, 0x57534e);
                 this.triggerShake(0.16, 0.12);
                 sound.crack();
               } else if (!isPerfect) {

@@ -204,11 +204,13 @@ export class ParticleManager {
     }
   }
 
-  spawnFragileFragments(s, y, colorHex = null) {
+  spawnFragileFragments(s, y, colorHex = null, colorHex2 = null) {
     const tr = getPerimeterTransformInto(s, 0.85, this._tmpTr);
     const count = this._countScale(12);
+    const c1 = colorHex != null ? colorHex : 0xf59e0b;
+    const c2 = colorHex2 != null ? colorHex2 : (colorHex != null ? colorHex : 0xfef3c7);
     for (let i = 0; i < count; i++) {
-      const col = colorHex != null ? colorHex : i % 2 === 0 ? 0xf59e0b : 0xfef3c7;
+      const col = i % 2 === 0 ? c1 : c2;
       this.spawnCube(
         tr.x + (Math.random() - 0.5) * 1.1,
         y + (Math.random() - 0.5) * 0.15,
