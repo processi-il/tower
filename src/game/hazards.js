@@ -26,11 +26,28 @@ export class HazardManager {
     // Risorse condivise in cache
     this.geoCache = {};
     this.matCache = {};
+    this.quality = 'high';
     this._tmpTr = {};
     this.warnRingGeo = new THREE.RingGeometry(0.28, 0.44, 16);
     this.barGeo = new THREE.BoxGeometry(1.35, 0.16, 0.16);
     this.capGeo = new THREE.BoxGeometry(0.12, 0.26, 0.26);
-    this.capMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+  }
+
+  setQuality(q) {
+    if (this.quality === q) return;
+    this.quality = q;
+    for (const k in this.matCache) {
+      this.matCache[k].dispose();
+    }
+    this.matCache = {};
+  }
+
+  makeMat(opts) {
+    if (this.quality !== 'high') {
+      const { roughness: _r, metalness: _m, ...lambertOpts } = opts;
+      return new THREE.MeshLambertMaterial(lambertOpts);
+    }
+    return new THREE.MeshStandardMaterial(opts);
   }
 
   getBoxGeo(w, h, d) {
@@ -43,7 +60,9 @@ export class HazardManager {
 
   getMat(key, factory) {
     if (!this.matCache[key]) {
-      this.matCache[key] = factory();
+      const m = factory();
+      m.userData.shared = true;
+      this.matCache[key] = m;
     }
     return this.matCache[key];
   }
@@ -51,13 +70,15 @@ export class HazardManager {
   disposeHazard(h) {
     if (h.warnRing) {
       this.scene.remove(h.warnRing);
-      h.warnRing.material.dispose();
+      if (h.warnRing.material && !h.warnRing.material.userData?.shared) {
+        h.warnRing.material.dispose();
+      }
       h.warnRing = null;
     }
     if (h.group) {
       this.scene.remove(h.group);
     }
-    if (h.barMat) {
+    if (h.barMat && !h.barMat.userData?.shared) {
       h.barMat.dispose();
       h.barMat = null;
     }
@@ -86,18 +107,20 @@ export class HazardManager {
       }
     }
     const group = new THREE.Group();
-    const beamMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.45,
-      roughness: 0.35,
-      transparent: true,
-      opacity: 0.35,
-    });
-    const beam = new THREE.Mesh(this.getBoxGeo(2.2, 0.36, 0.48), beamMat);
+    const beamMatWarn = this.getMat('giant_warn', () =>
+      this.makeMat({
+        color: 0xf59e0b,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+        transparent: true,
+        opacity: 0.35,
+      })
+    );
+    const beam = new THREE.Mesh(this.getBoxGeo(2.2, 0.36, 0.48), beamMatWarn);
     group.add(beam);
     const beaconMat = this.getMat('giant_beacon', () =>
-      new THREE.MeshStandardMaterial({
+      this.makeMat({
         color: 0xef4444,
         emissive: 0xef4444,
         emissiveIntensity: 1.0,
@@ -116,7 +139,7 @@ export class HazardManager {
     this.hazards.push({
       kind: 'giant',
       group,
-      barMat: beamMat,
+      beamMesh: beam,
       warnState: 'waiting',
       warnTime: 0,
       s,
@@ -131,11 +154,11 @@ export class HazardManager {
     const group = new THREE.Group();
 
     if (biomeId === 'balconies') {
-      const potMat = this.getMat('pot', () => new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.75 }));
-      const rimMat = this.getMat('rim', () => new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.7 }));
-      const soilMat = this.getMat('soil', () => new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 }));
-      const leafMat = this.getMat('leaf', () => new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.6 }));
-      const flowerMat = this.getMat('flower', () => new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 }));
+      const potMat = this.getMat('pot', () => this.makeMat({ color: 0xc2410c, roughness: 0.75 }));
+      const rimMat = this.getMat('rim', () => this.makeMat({ color: 0xea580c, roughness: 0.7 }));
+      const soilMat = this.getMat('soil', () => this.makeMat({ color: 0x451a03, roughness: 0.9 }));
+      const leafMat = this.getMat('leaf', () => this.makeMat({ color: 0x22c55e, roughness: 0.6 }));
+      const flowerMat = this.getMat('flower', () => this.makeMat({ color: 0xf43f5e, roughness: 0.5 }));
 
       const pot = new THREE.Mesh(this.getBoxGeo(0.46, 0.38, 0.46), potMat);
       pot.position.y = -0.08;
@@ -153,10 +176,10 @@ export class HazardManager {
 
       group.add(pot, rim, soil, bush1, bush2, flower);
     } else if (biomeId === 'awnings') {
-      const woodMat = this.getMat('wood', () => new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.85 }));
+      const woodMat = this.getMat('wood', () => this.makeMat({ color: 0xa16207, roughness: 0.85 }));
       const crate = new THREE.Mesh(this.getBoxGeo(0.58, 0.36, 0.52), woodMat);
-      const appleMat = this.getMat('apple', () => new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 }));
-      const orangeMat = this.getMat('orange', () => new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 }));
+      const appleMat = this.getMat('apple', () => this.makeMat({ color: 0xef4444, roughness: 0.5 }));
+      const orangeMat = this.getMat('orange', () => this.makeMat({ color: 0xf97316, roughness: 0.5 }));
 
       const f1 = new THREE.Mesh(this.getBoxGeo(0.18, 0.18, 0.18), appleMat);
       f1.position.set(-0.12, 0.24, 0.06);
@@ -167,14 +190,14 @@ export class HazardManager {
 
       group.add(crate, f1, f2, f3);
     } else if (biomeId === 'industrial') {
-      const yellowMat = this.getMat('yellow', () => new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 }));
-      const darkMat = this.getMat('dark', () => new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 }));
+      const yellowMat = this.getMat('yellow', () => this.makeMat({ color: 0xfacc15, roughness: 0.45 }));
+      const darkMat = this.getMat('dark', () => this.makeMat({ color: 0x1e293b, roughness: 0.6 }));
       const barrel = new THREE.Mesh(this.getBoxGeo(0.5, 0.62, 0.5), yellowMat);
       const band = new THREE.Mesh(this.getBoxGeo(0.53, 0.16, 0.53), darkMat);
       group.add(barrel, band);
     } else if (biomeId === 'neon') {
-      const caseMat = this.getMat('case', () => new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
-      const coreMat = this.getMat('core', () => new THREE.MeshStandardMaterial({
+      const caseMat = this.getMat('case', () => this.makeMat({ color: 0x0f172a, roughness: 0.35 }));
+      const coreMat = this.getMat('core', () => this.makeMat({
         color: 0xf43f5e,
         emissive: 0xe11d48,
         emissiveIntensity: 0.9,
@@ -183,7 +206,7 @@ export class HazardManager {
       const core = new THREE.Mesh(this.getBoxGeo(0.6, 0.22, 0.22), coreMat);
       group.add(box, core);
     } else {
-      const crystalMat = this.getMat('crystal', () => new THREE.MeshStandardMaterial({
+      const crystalMat = this.getMat('crystal', () => this.makeMat({
         color: 0xe879f9,
         emissive: 0xc026d3,
         emissiveIntensity: 0.85,
@@ -203,11 +226,13 @@ export class HazardManager {
     const spawnY = cameraY + 12.0;
 
     // Warning ring at top of screen
-    const warnMat = new THREE.MeshBasicMaterial({
-      color: 0xef4444,
-      transparent: true,
-      opacity: 0.9,
-    });
+    const warnMat = this.getMat('warn_ring', () =>
+      new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.9,
+      })
+    );
     const warnRing = new THREE.Mesh(this.warnRingGeo, warnMat);
     const warnTr = getPerimeterTransform(s, 0.85);
     warnRing.position.set(warnTr.x, cameraY + 5.0, warnTr.z);
@@ -243,21 +268,24 @@ export class HazardManager {
   spawnBarricade(s, y, biomeId) {
     const group = new THREE.Group();
     const isElectric = biomeId === 'industrial' || biomeId === 'neon' || biomeId === 'stratosphere';
-    const baseEmissiveIntensity = isElectric ? 0.9 : 0.25;
-    const barMat = new THREE.MeshStandardMaterial({
-      color: isElectric ? 0xef4444 : 0xf97316,
-      emissive: isElectric ? 0xdc2626 : 0x7c2d12,
-      emissiveIntensity: 0.1,
-      roughness: 0.35,
-      transparent: true,
-      opacity: 0.32,
-    });
+    const kindKey = isElectric ? 'el' : 'std';
+    const barMat = this.getMat(`bar_dormant_${kindKey}`, () =>
+      this.makeMat({
+        color: isElectric ? 0xef4444 : 0xf97316,
+        emissive: isElectric ? 0xdc2626 : 0x7c2d12,
+        emissiveIntensity: 0.1,
+        roughness: 0.35,
+        transparent: true,
+        opacity: 0.32,
+      })
+    );
 
     const bar = new THREE.Mesh(this.barGeo, barMat);
     group.add(bar);
 
+    const capMat = this.getMat('cap', () => this.makeMat({ color: 0x334155 }));
     for (const cx of [-0.68, 0.68]) {
-      const cap = new THREE.Mesh(this.capGeo, this.capMat);
+      const cap = new THREE.Mesh(this.capGeo, capMat);
       cap.position.x = cx;
       group.add(cap);
     }
@@ -270,8 +298,9 @@ export class HazardManager {
     this.hazards.push({
       kind: 'barricade',
       group,
-      barMat,
-      baseEmissiveIntensity,
+      barMesh: bar,
+      kindKey,
+      isElectric,
       state: 'dormant',
       warnTime: 0.8,
       s,
@@ -382,7 +411,9 @@ export class HazardManager {
           h.warnRing.position.set(tr.x, cameraY + 5.0, tr.z);
           if (h.warnTime <= 0) {
             this.scene.remove(h.warnRing);
-            h.warnRing.material.dispose();
+            if (h.warnRing.material && !h.warnRing.material.userData?.shared) {
+              h.warnRing.material.dispose();
+            }
             h.warnRing = null;
             h.group.visible = true;
           }
@@ -443,20 +474,33 @@ export class HazardManager {
         if (h.state === 'warning') {
           h.warnTime = Math.max(0, h.warnTime - dt);
           if (h.warnTime > 0) {
-            if (isReducedFlashes()) {
-              h.barMat.emissiveIntensity = 0.95;
-              h.barMat.opacity = 0.68;
-            } else {
-              const flash = Math.sin(time * 14) > 0;
-              h.barMat.emissiveIntensity = flash ? 1.8 : 0.1;
-              h.barMat.opacity = flash ? 0.88 : 0.32;
-            }
+            const flash = isReducedFlashes() ? true : Math.sin(time * 14) > 0;
+            const matKey = isReducedFlashes()
+              ? `bar_warn_rf_${h.kindKey}`
+              : flash
+                ? `bar_warn_on_${h.kindKey}`
+                : `bar_dormant_${h.kindKey}`;
+            h.barMesh.material = this.getMat(matKey, () =>
+              this.makeMat({
+                color: h.isElectric ? 0xef4444 : 0xf97316,
+                emissive: h.isElectric ? 0xdc2626 : 0x7c2d12,
+                emissiveIntensity: isReducedFlashes() ? 0.95 : flash ? 1.8 : 0.1,
+                roughness: 0.35,
+                transparent: true,
+                opacity: isReducedFlashes() ? 0.68 : flash ? 0.88 : 0.32,
+              })
+            );
             continue;
           }
           h.state = 'active';
-          h.barMat.transparent = false;
-          h.barMat.opacity = 1.0;
-          h.barMat.emissiveIntensity = h.baseEmissiveIntensity;
+          h.barMesh.material = this.getMat(`bar_active_${h.kindKey}`, () =>
+            this.makeMat({
+              color: h.isElectric ? 0xef4444 : 0xf97316,
+              emissive: h.isElectric ? 0xdc2626 : 0x7c2d12,
+              emissiveIntensity: h.isElectric ? 0.9 : 0.25,
+              roughness: 0.35,
+            })
+          );
           if (Math.abs(h.y - player.y) < 10) {
             sound.barricadeActivate();
           }
@@ -481,19 +525,28 @@ export class HazardManager {
         }
         if (h.warnState === 'warning') {
           h.warnTime = Math.max(0, h.warnTime - dt);
-          if (isReducedFlashes()) {
-            h.barMat.opacity = 0.6;
-            h.barMat.emissiveIntensity = 0.8;
-          } else {
-            const flash = Math.sin(time * 12) > 0;
-            h.barMat.opacity = flash ? 0.78 : 0.28;
-            h.barMat.emissiveIntensity = flash ? 1.4 : 0.25;
-          }
+          const flash = isReducedFlashes() ? true : Math.sin(time * 12) > 0;
+          const gKey = isReducedFlashes() ? 'giant_warn_rf' : flash ? 'giant_warn_on' : 'giant_warn_off';
+          h.beamMesh.material = this.getMat(gKey, () =>
+            this.makeMat({
+              color: 0xf59e0b,
+              emissive: 0xd97706,
+              emissiveIntensity: isReducedFlashes() ? 0.8 : flash ? 1.4 : 0.25,
+              roughness: 0.35,
+              transparent: true,
+              opacity: isReducedFlashes() ? 0.6 : flash ? 0.78 : 0.28,
+            })
+          );
           if (h.warnTime <= 0) {
             h.warnState = 'active';
-            h.barMat.transparent = false;
-            h.barMat.opacity = 1.0;
-            h.barMat.emissiveIntensity = 0.45;
+            h.beamMesh.material = this.getMat('giant_active', () =>
+              this.makeMat({
+                color: 0xf59e0b,
+                emissive: 0xd97706,
+                emissiveIntensity: 0.45,
+                roughness: 0.35,
+              })
+            );
             const pan = Math.max(-1, Math.min(1, shortestSDiff(player.s, h.s) / 4.0));
             sound.giantWhoosh(pan);
           }

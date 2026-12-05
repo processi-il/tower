@@ -1129,19 +1129,25 @@ export class PlatformManager {
       let mat;
       if (type === 'awning') {
         const hex = AWNING_COLORS[Math.floor(this.rng() * AWNING_COLORS.length)];
-        mat = new THREE.MeshStandardMaterial({ map: this.getAwningTex(hex), roughness: 0.65 });
+        mat = this.getSharedMat(`corner_awning_${hex}`, () =>
+          this.makeMat({ map: this.getAwningTex(hex), roughness: 0.65 })
+        );
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
-        mat = new THREE.MeshStandardMaterial({
-          map: this.fragileAwningTex,
-          color: 0xd6d3d1,
-          roughness: 0.95,
-        });
+        mat = this.getSharedMat('corner_fragile', () =>
+          this.makeMat({
+            map: this.fragileAwningTex,
+            color: 0xd6d3d1,
+            roughness: 0.95,
+          })
+        );
         extra.broken = false;
       } else if (type === 'fan') {
-        mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.25 });
+        mat = this.getSharedMat('corner_fan', () =>
+          this.makeMat({ color: 0x38bdf8, roughness: 0.35, metalness: 0.25 })
+        );
       } else if (type === 'blink') {
-        mat = new THREE.MeshStandardMaterial({
+        mat = this.makeMat({
           map: this.blinkTex,
           color: 0x22d3ee,
           emissive: 0x0891b2,
@@ -1155,15 +1161,19 @@ export class PlatformManager {
         extra.graceTimer = 0;
         extra.solid = true;
       } else if (type === 'ice_glass') {
-        mat = new THREE.MeshStandardMaterial({
-          color: 0xbae6fd,
-          roughness: 0.08,
-          metalness: 0.15,
-          transparent: true,
-          opacity: 0.82,
-        });
+        mat = this.getSharedMat('corner_ice', () =>
+          this.makeMat({
+            color: 0xbae6fd,
+            roughness: 0.08,
+            metalness: 0.15,
+            transparent: true,
+            opacity: 0.82,
+          })
+        );
       } else {
-        mat = new THREE.MeshStandardMaterial({ map: this.balconyTex, roughness: 0.8 });
+        mat = this.getSharedMat('corner_balcony', () =>
+          this.makeMat({ map: this.balconyTex, roughness: 0.8 })
+        );
       }
 
       const inner = new THREE.Group();

@@ -164,6 +164,7 @@ export class Game {
     this.platformManager.setQuality(initialQuality);
     this.towerBuilder.setQuality(initialQuality);
     this.ambientManager.setQuality(initialQuality);
+    this.hazardManager.setQuality(initialQuality);
     this.collectibleManager = new CollectibleManager(this.scene);
     this.playerRig = createVoxelPlayer();
     this.playerRig.root.scale.setScalar(1.15);
@@ -1450,6 +1451,7 @@ export class Game {
     this.platformManager.setQuality(q);
     this.towerBuilder.setQuality(q);
     this.ambientManager.setQuality(q);
+    this.hazardManager.setQuality(q);
     if (this.minacciaLava) this.minacciaLava.setQualita(q);
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
