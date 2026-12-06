@@ -602,6 +602,48 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
+  getBalconySlabGeo(width, depth, thickness) {
+    const key = `bslab_${width.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const parts = [];
+      const slab = new THREE.BoxGeometry(width, thickness, depth);
+      parts.push(slab);
+      for (const sx of [-(width * 0.5 - 0.4), width * 0.5 - 0.4]) {
+        const mensola = new THREE.BoxGeometry(0.3, 0.5, 0.8);
+        mensola.translate(sx, -0.37, -depth * 0.5 + 0.4);
+        parts.push(mensola);
+      }
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getCornerBalconySlabGeo(armLen, depth, thickness) {
+    const key = `cbslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const armZ = new THREE.BoxGeometry(span, thickness, depth);
+      armZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0, TOWER_HALF + depth * 0.5);
+      const armX = new THREE.BoxGeometry(depth, thickness, armLen);
+      armX.translate(TOWER_HALF + depth * 0.5, 0, TOWER_HALF - armLen * 0.5);
+      const mZ = new THREE.BoxGeometry(0.3, 0.5, 0.8);
+      mZ.translate(TOWER_HALF - armLen * 0.65, -0.37, TOWER_HALF + 0.4);
+      const mX = new THREE.BoxGeometry(0.8, 0.5, 0.3);
+      mX.translate(TOWER_HALF + 0.4, -0.37, TOWER_HALF - armLen * 0.65);
+      const merged = mergeGeometries([armZ, armX, mZ, mX], false);
+      armZ.dispose();
+      armX.dispose();
+      mZ.dispose();
+      mX.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
   getCornerSlabGeo(armLen, depth, thickness) {
     const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
     if (!this.geoCache[key]) {
@@ -1539,7 +1581,11 @@ export class PlatformManager {
       return;
     }
 
-    const slabMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen, depth, thickness), mat);
+    const slabGeo =
+      type === 'balcony'
+        ? this.getCornerBalconySlabGeo(armLen, depth, thickness)
+        : this.getCornerSlabGeo(armLen, depth, thickness);
+    const slabMesh = new THREE.Mesh(slabGeo, mat);
     slabMesh.castShadow = true;
     slabMesh.receiveShadow = true;
     group.add(slabMesh);
@@ -1760,7 +1806,7 @@ export class PlatformManager {
             roughness: 0.85,
           })
         );
-        const meshMain = new THREE.Mesh(this.getBoxGeo(width, thickness, depth), slabMat);
+        const meshMain = new THREE.Mesh(this.getBalconySlabGeo(width, depth, thickness), slabMat);
         meshMain.castShadow = true;
         meshMain.receiveShadow = true;
         group.add(meshMain);
