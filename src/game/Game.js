@@ -320,6 +320,10 @@ export class Game {
         this.platformManager.spawnPlatform({ s: 3, y: 42, width: 2.2, type: 'awning', isMainPath: false, biomeId: bId });
         this.platformManager.spawnPlatform({ s: 0, y: 44, width: 2.2, type: 'awning', isCorner: true, cornerIndex: 1, isMainPath: false, biomeId: bId });
       }
+      for (const bId of ['industrial', 'neon', 'storm', 'volcano']) {
+        this.platformManager.spawnPlatform({ s: 9, y: 92, width: 2.2, type: 'fan', isMainPath: false, biomeId: bId });
+        this.platformManager.spawnPlatform({ s: 6, y: 94, width: 2.2, type: 'fan', isCorner: true, cornerIndex: 1, isMainPath: false, biomeId: bId });
+      }
       for (let i = 0; i < BIOMES.length; i++) {
         this.platformManager.spawnPlatform({
           s: 3 + (i % 4) * 6,
@@ -342,6 +346,7 @@ export class Game {
       this.particleManager.spawnBounceRing(3, 2, 0xfacc15);
       this.particleManager.spawnCube(0, 2, 0, 0, 1, 0, 0xfacc15, 0.2, 0.5, -10);
       if (this.platformManager.bersaglioMesh) this.platformManager.bersaglioMesh.visible = true;
+      if (this.platformManager.fanAirMesh) this.platformManager.fanAirMesh.visible = true;
       if (this.furiaAura) this.furiaAura.visible = true;
       if (this.recordLineGroup) this.recordLineGroup.visible = true;
       if (this.cornerRing) this.cornerRing.visible = true;
@@ -1919,6 +1924,22 @@ export class Game {
               p.squash = 0.45;
               this.attivaVertigine();
               this.particleManager.spawnBounceRing(p.s, platTop, 0x38bdf8);
+              const ftr = getPerimeterTransformInto(p.s, OFFSET_GIOCATORE, this._tmpPlayerTr);
+              for (let k = 0; k < 6; k++) {
+                const ang = (k / 6) * Math.PI * 2;
+                this.particleManager.spawnCube(
+                  ftr.x + Math.cos(ang) * 0.4,
+                  platTop + 0.15,
+                  ftr.z + Math.sin(ang) * 0.4,
+                  Math.cos(ang) * 1.4,
+                  4.5 + (k % 3) * 1.1,
+                  Math.sin(ang) * 1.4,
+                  0xe0f2fe,
+                  0.4,
+                  0.65,
+                  -4
+                );
+              }
               sound.fan();
             } else {
               p.vy = 0;

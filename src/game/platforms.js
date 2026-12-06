@@ -38,6 +38,51 @@ const AWNING_BIOME_PALETTES = {
 function getAwningPalette(biomeId) {
   return AWNING_BIOME_PALETTES[biomeId] || AWNING_BIOME_PALETTES.awnings;
 }
+const FAN_BIOME_PALETTES = {
+  industrial: {
+    box: 0xeab308,
+    roughness: 0.45,
+    metalness: 0.25,
+    detail: 0x1e293b,
+    detailEmissive: 0x000000,
+    detailEmissiveIntensity: 0,
+    detailRoughness: 0.5,
+    detailMetalness: 0.2,
+  },
+  neon: {
+    box: 0x94a3b8,
+    roughness: 0.35,
+    metalness: 0.3,
+    detail: 0x22d3ee,
+    detailEmissive: 0x22d3ee,
+    detailEmissiveIntensity: 0.85,
+    detailRoughness: 0.2,
+    detailMetalness: 0.1,
+  },
+  storm: {
+    box: 0x334155,
+    roughness: 0.45,
+    metalness: 0.45,
+    detail: 0x64748b,
+    detailEmissive: 0x000000,
+    detailEmissiveIntensity: 0,
+    detailRoughness: 0.15,
+    detailMetalness: 0.75,
+  },
+  volcano: {
+    box: 0x27272a,
+    roughness: 0.65,
+    metalness: 0.4,
+    detail: 0xf97316,
+    detailEmissive: 0xf97316,
+    detailEmissiveIntensity: 0.3,
+    detailRoughness: 0.4,
+    detailMetalness: 0.2,
+  },
+};
+function getFanPalette(biomeId) {
+  return FAN_BIOME_PALETTES[biomeId] || FAN_BIOME_PALETTES.industrial;
+}
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
 
 export function distanzaMassimaSalto(sDa, sA, daSpigolo = false, aSpigolo = false) {
@@ -133,6 +178,10 @@ export class PlatformManager {
       this.bersaglioMesh.count = 0;
       this.bersaglioMesh.visible = false;
     }
+    if (this.fanAirMesh) {
+      this.fanAirMesh.count = 0;
+      this.fanAirMesh.visible = false;
+    }
     this.highestY = 0;
     this.lastS = 3.0;
     this.lastIsCorner = false;
@@ -180,6 +229,21 @@ export class PlatformManager {
     this.scene.add(this.bersaglioMesh);
     this._bersaglioDummy = new THREE.Object3D();
     this._bersaglioTr = {};
+
+    // Striature verticali della corrente d'aria sopra le ventole (1 InstancedMesh, pool 24)
+    this.fanAirGeo = new THREE.BoxGeometry(0.05, 0.45, 0.05);
+    this.fanAirMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    this.fanAirMesh = new THREE.InstancedMesh(this.fanAirGeo, this.fanAirMat, 24);
+    this.fanAirMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.fanAirMesh.frustumCulled = false;
+    this.fanAirMesh.count = 0;
+    this.fanAirMesh.visible = false;
+    this.scene.add(this.fanAirMesh);
   }
 
   setQuality(q) {
@@ -261,6 +325,51 @@ export class PlatformManager {
       tela.translate(0, 0.08, 0);
       tela.userData.shared = true;
       this.geoCache[key] = tela;
+    }
+    return this.geoCache[key];
+  }
+
+  getFanGeo(width, depth) {
+    const key = `fan_geo_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const mainParts = [];
+      const detailParts = [];
+
+      // Cassa metallica fissata al muro (top a 0.10, sotto la griglia)
+      const box = new THREE.BoxGeometry(width, 0.28, depth);
+      box.translate(0, -0.04, 0);
+      mainParts.push(box);
+
+      // Due staffe a squadra sotto contro il muro
+      for (const sx of [-(width * 0.5 - 0.32), width * 0.5 - 0.32]) {
+        const staffa = new THREE.BoxGeometry(0.24, 0.42, 0.7);
+        staffa.translate(sx, -0.35, -depth * 0.5 + 0.35);
+        mainParts.push(staffa);
+      }
+
+      // Griglia a lamelle (5 listelli) a filo della superficie di appoggio (top = 0.14)
+      for (let k = 0; k < 5; k++) {
+        const zPos = -depth * 0.34 + (k / 4) * (depth * 0.68);
+        const slat = new THREE.BoxGeometry(width * 0.88, 0.04, 0.08);
+        slat.translate(0, 0.12, zPos);
+        mainParts.push(slat);
+      }
+
+      // Dettaglio frontale per bioma (bordo/striscia/led)
+      const frontBar = new THREE.BoxGeometry(width * 0.72, 0.08, 0.06);
+      frontBar.translate(0, 0.02, depth * 0.5 + 0.02);
+      detailParts.push(frontBar);
+
+      const mainGeo = mergeGeometries(mainParts, false);
+      const detailGeo = mergeGeometries(detailParts, false);
+      mainParts.forEach((p) => p.dispose());
+      detailParts.forEach((p) => p.dispose());
+
+      const merged = mergeGeometries([mainGeo, detailGeo], true);
+      mainGeo.dispose();
+      detailGeo.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
     }
     return this.geoCache[key];
   }
@@ -566,6 +675,10 @@ export class PlatformManager {
     if (this.bersaglioMesh) {
       this.bersaglioMesh.count = 0;
       this.bersaglioMesh.visible = false;
+    }
+    if (this.fanAirMesh) {
+      this.fanAirMesh.count = 0;
+      this.fanAirMesh.visible = false;
     }
     this.highestY = startY;
     const isCpStart = Boolean(startOptions?.isRest);
@@ -1418,20 +1531,30 @@ export class PlatformManager {
         extra.speed = 1.2 + this.rng() * 0.6;
         extra.range = range !== null ? range : 1.8 + this.rng() * 0.8;
       } else if (type === 'fan') {
-        const boxMat = this.getSharedMat('fan_box', () =>
+        const pal = getFanPalette(resolvedBiomeId);
+        const boxMat = this.getSharedMat(`fan_box_${resolvedBiomeId}`, () =>
+          this.makeMat({ color: pal.box, roughness: pal.roughness, metalness: pal.metalness })
+        );
+        const detailMat = this.getSharedMat(`fan_detail_${resolvedBiomeId}`, () =>
           this.makeMat({
-            color: 0x38bdf8,
-            roughness: 0.35,
-            metalness: 0.25,
+            color: pal.detail,
+            emissive: pal.detailEmissive,
+            emissiveIntensity: pal.detailEmissiveIntensity,
+            roughness: pal.detailRoughness,
+            metalness: pal.detailMetalness,
           })
         );
-        group.add(new THREE.Mesh(this.getBoxGeo(width, 0.32, depth), boxMat));
+        const fanMesh = new THREE.Mesh(this.getFanGeo(width, depth), [boxMat, detailMat]);
+        fanMesh.castShadow = true;
+        fanMesh.receiveShadow = true;
+        group.add(fanMesh);
 
         const bladeMat = this.getSharedMat('blade', () => new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
-        const blade = new THREE.Mesh(this.getBoxGeo(width * 0.7, 0.06, 0.22), bladeMat);
-        blade.position.y = 0.2;
+        const blade = new THREE.Mesh(this.getBoxGeo(width * 0.72, 0.05, 0.2), bladeMat);
+        blade.position.y = 0.08;
         group.add(blade);
         extra.blade = blade;
+        extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'blink') {
         const neonMat = this.makeMat({
           map: this.blinkTex,
@@ -1812,6 +1935,37 @@ export class PlatformManager {
       if (idx > 0) this.bersaglioMesh.instanceMatrix.needsUpdate = true;
     } else if (this.bersaglioMesh) {
       this.bersaglioMesh.visible = false;
+    }
+
+    // Striature corrente d'aria sopra le ventole (spente in Bassa e con Riduci movimento)
+    if (this.fanAirMesh) {
+      if (this.quality !== 'low' && !isReducedMotion()) {
+        const camY = cullBelowY + 24;
+        let airIdx = 0;
+        for (let i = 0; i < this.platforms.length && airIdx < 24; i++) {
+          const p = this.platforms[i];
+          if (p.type !== 'fan' || p.broken) continue;
+          if (p.y < camY - 10 || p.y > camY + 18) continue;
+          for (let k = 0; k < 3 && airIdx < 24; k++) {
+            const cycle = (this.worldTime * 1.7 + (p.phase || 0) + k * 0.33) % 1;
+            const sOff = (k - 1) * (p.halfWidth * 0.45);
+            const tr = getPerimeterTransformInto(p.s + sOff, 0.68, this._bersaglioTr);
+            const yAir = p.y + p.topOffset + 0.15 + cycle * 1.05;
+            const scaleY = Math.sin(cycle * Math.PI);
+            this._bersaglioDummy.position.set(tr.x, yAir, tr.z);
+            this._bersaglioDummy.rotation.set(0, tr.angle, 0);
+            this._bersaglioDummy.scale.set(1, Math.max(0.05, scaleY), 1);
+            this._bersaglioDummy.updateMatrix();
+            this.fanAirMesh.setMatrixAt(airIdx++, this._bersaglioDummy.matrix);
+          }
+        }
+        this.fanAirMesh.count = airIdx;
+        this.fanAirMesh.visible = airIdx > 0;
+        if (airIdx > 0) this.fanAirMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        this.fanAirMesh.count = 0;
+        this.fanAirMesh.visible = false;
+      }
     }
   }
 
