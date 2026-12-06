@@ -673,6 +673,92 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
+  getBlinkFrameGeo(width, depth) {
+    const key = `blink_frame_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const parts = [];
+      const h = 0.22;
+      const y = 0.03;
+      const front = new THREE.BoxGeometry(width + 0.06, h, 0.06);
+      front.translate(0, y, depth * 0.5);
+      parts.push(front);
+
+      const back = new THREE.BoxGeometry(width + 0.06, h, 0.06);
+      back.translate(0, y, -depth * 0.5);
+      parts.push(back);
+
+      const left = new THREE.BoxGeometry(0.06, h, depth);
+      left.translate(-width * 0.5, y, 0);
+      parts.push(left);
+
+      const right = new THREE.BoxGeometry(0.06, h, depth);
+      right.translate(width * 0.5, y, 0);
+      parts.push(right);
+
+      for (const sx of [-(width * 0.5 - 0.3), width * 0.5 - 0.3]) {
+        const br = new THREE.BoxGeometry(0.2, 0.36, 0.55);
+        br.translate(sx, -0.26, -depth * 0.5 + 0.27);
+        parts.push(br);
+      }
+
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getCornerBlinkFrameGeo(armLen, depth) {
+    const key = `cblink_frame_${armLen.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const parts = [];
+      const h = 0.22;
+      const y = 0.03;
+
+      // Bordo esterno e interno del braccio Z
+      const fZ = new THREE.BoxGeometry(span + 0.06, h, 0.06);
+      fZ.translate(TOWER_HALF + (depth - armLen) * 0.5, y, TOWER_HALF + depth);
+      parts.push(fZ);
+
+      const bZ = new THREE.BoxGeometry(armLen + 0.06, h, 0.06);
+      bZ.translate(TOWER_HALF - armLen * 0.5, y, TOWER_HALF);
+      parts.push(bZ);
+
+      const endZ = new THREE.BoxGeometry(0.06, h, depth);
+      endZ.translate(TOWER_HALF - armLen, y, TOWER_HALF + depth * 0.5);
+      parts.push(endZ);
+
+      // Bordo esterno e interno del braccio X
+      const fX = new THREE.BoxGeometry(0.06, h, span + 0.06);
+      fX.translate(TOWER_HALF + depth, y, TOWER_HALF + (depth - armLen) * 0.5);
+      parts.push(fX);
+
+      const bX = new THREE.BoxGeometry(0.06, h, armLen + 0.06);
+      bX.translate(TOWER_HALF, y, TOWER_HALF - armLen * 0.5);
+      parts.push(bX);
+
+      const endX = new THREE.BoxGeometry(depth, h, 0.06);
+      endX.translate(TOWER_HALF + depth * 0.5, y, TOWER_HALF - armLen);
+      parts.push(endX);
+
+      const brZ = new THREE.BoxGeometry(0.2, 0.36, 0.55);
+      brZ.translate(TOWER_HALF - armLen * 0.6, -0.26, TOWER_HALF + 0.27);
+      parts.push(brZ);
+
+      const brX = new THREE.BoxGeometry(0.55, 0.36, 0.2);
+      brX.translate(TOWER_HALF + 0.27, -0.26, TOWER_HALF - armLen * 0.6);
+      parts.push(brX);
+
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
   getCornerSlabGeo(armLen, depth, thickness) {
     const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
     if (!this.geoCache[key]) {
@@ -1604,6 +1690,20 @@ export class PlatformManager {
       return;
     }
 
+    if (type === 'blink') {
+      const frameMat = this.getSharedMat('blink_frame', () =>
+        this.makeMat({ color: 0x334155, roughness: 0.4, metalness: 0.5 })
+      );
+      const frameMesh = new THREE.Mesh(this.getCornerBlinkFrameGeo(armLen, depth), frameMat);
+      frameMesh.castShadow = true;
+      frameMesh.receiveShadow = true;
+      group.add(frameMesh);
+
+      const panelMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen - 0.04, depth - 0.06, 0.18), mat);
+      panelMesh.position.set(0.03, 0.04, 0.03);
+      group.add(panelMesh);
+      return;
+    }
     if (type === 'fragile_awning') {
       const fragMesh = new THREE.Mesh(this.getCornerFragileSlabGeo(armLen, depth), mat);
       fragMesh.castShadow = true;
@@ -1973,6 +2073,14 @@ export class PlatformManager {
         extra.blade = blade;
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'blink') {
+        const frameMat = this.getSharedMat('blink_frame', () =>
+          this.makeMat({ color: 0x334155, roughness: 0.4, metalness: 0.5 })
+        );
+        const frameMesh = new THREE.Mesh(this.getBlinkFrameGeo(width, depth), frameMat);
+        frameMesh.castShadow = true;
+        frameMesh.receiveShadow = true;
+        group.add(frameMesh);
+
         const neonMat = this.makeMat({
           map: this.blinkTex,
           color: 0x22d3ee,
@@ -1981,7 +2089,9 @@ export class PlatformManager {
           transparent: true,
           opacity: 1,
         });
-        group.add(new THREE.Mesh(this.getBoxGeo(width, 0.22, depth), neonMat));
+        const panelMesh = new THREE.Mesh(this.getBoxGeo(width - 0.06, 0.18, depth - 0.06), neonMat);
+        panelMesh.position.y = 0.04;
+        group.add(panelMesh);
         extra.mat = neonMat;
         extra.blinkClock = this.lastBlinkOffset;
         this.lastBlinkOffset = (this.lastBlinkOffset + 1.55) % 3.1;
