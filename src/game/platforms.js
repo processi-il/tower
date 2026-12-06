@@ -5,6 +5,8 @@ import {
   PERIMETER,
   TOWER_HALF,
   REFUGE_SIDE_MARGIN,
+  RIFUGIO_SBALZO_TETTO,
+  OFFSET_GIOCATORE,
   RIFUGIO_SOTTO,
   RIFUGIO_SOPRA,
   RIFUGIO_INIZIO_TETTO,
@@ -653,7 +655,6 @@ export class PlatformManager {
     if (!this.geoCache[key]) {
       const structParts = [];
       const accentParts = [];
-      const roofParts = [];
       const H = refugeHeight;
       const T = 0.2 + H;
       const roofD = depth + 0.4;
@@ -688,27 +689,13 @@ export class PlatformManager {
         structParts.push(saetta);
       }
 
-      // Tetto (opaco): 6. Falda
-      const falda = new THREE.BoxGeometry(width + 1.0, 0.2, roofD);
-      falda.rotateX(0.1);
-      falda.translate(0, T + 0.1, 0.05);
-      roofParts.push(falda);
-
-      // 7. Festone
-      const maxX = width * 0.5 + 0.45;
-      for (let x = -maxX + 0.2; x <= maxX - 0.1; x += 0.4) {
-        const dente = new THREE.BoxGeometry(0.24, 0.18, 0.06);
-        dente.translate(x, T - 0.16, roofD * 0.5 + 0.1);
-        roofParts.push(dente);
-      }
-
       // Accento: 8. Gronda
-      const gronda = new THREE.BoxGeometry(width + 1.06, 0.1, 0.1);
+      const gronda = new THREE.BoxGeometry(width + RIFUGIO_SBALZO_TETTO + 0.06, 0.1, 0.1);
       gronda.translate(0, T - 0.02, roofD * 0.5 + 0.08);
       accentParts.push(gronda);
 
       // 9. Colmo
-      const colmo = new THREE.BoxGeometry(width + 1.04, 0.08, 0.12);
+      const colmo = new THREE.BoxGeometry(width + RIFUGIO_SBALZO_TETTO + 0.04, 0.08, 0.12);
       colmo.translate(0, T + 0.22, -0.55);
       accentParts.push(colmo);
 
@@ -760,17 +747,53 @@ export class PlatformManager {
 
       const structGeo = mergeGeometries(structParts, false);
       const accentGeo = mergeGeometries(accentParts, false);
-      const roofGeo = mergeGeometries(roofParts, false);
       structParts.forEach((p) => p.dispose());
       accentParts.forEach((p) => p.dispose());
-      roofParts.forEach((p) => p.dispose());
 
-      const merged = mergeGeometries([structGeo, accentGeo, roofGeo], true);
+      const merged = mergeGeometries([structGeo, accentGeo], true);
       structGeo.dispose();
       accentGeo.dispose();
-      roofGeo.dispose();
       merged.userData.shared = true;
       this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getRefugeRoofGeo(width, depth, refugeHeight = altezzaRifugio(1.0), elastic = true) {
+    const key = `refuge_roof_${width.toFixed(2)}_${depth.toFixed(2)}_${refugeHeight.toFixed(2)}_${elastic ? 'e' : 's'}`;
+    if (!this.geoCache[key]) {
+      const roofParts = [];
+      const T = 0.2 + refugeHeight;
+      const roofD = depth + 0.4;
+      const roofW = width + RIFUGIO_SBALZO_TETTO;
+
+      const falda = new THREE.BoxGeometry(roofW, 0.2, roofD);
+      falda.rotateX(0.1);
+      falda.translate(0, T + 0.1, 0.05);
+      roofParts.push(falda);
+
+      const maxX = width * 0.5 + RIFUGIO_SBALZO_TETTO * 0.5 - 0.05;
+      for (let x = -maxX + 0.2; x <= maxX - 0.1; x += 0.4) {
+        const dente = new THREE.BoxGeometry(0.24, 0.18, 0.06);
+        dente.translate(x, T - 0.16, roofD * 0.5 + 0.1);
+        roofParts.push(dente);
+      }
+
+      const roofGeo = mergeGeometries(roofParts, false);
+      roofParts.forEach((p) => p.dispose());
+
+      if (elastic) {
+        const listello = new THREE.BoxGeometry(roofW + 0.04, 0.05, 0.05);
+        listello.translate(0, T - 0.01, roofD * 0.5 + 0.1);
+        const merged = mergeGeometries([roofGeo, listello], true);
+        roofGeo.dispose();
+        listello.dispose();
+        merged.userData.shared = true;
+        this.geoCache[key] = merged;
+      } else {
+        roofGeo.userData.shared = true;
+        this.geoCache[key] = roofGeo;
+      }
     }
     return this.geoCache[key];
   }
@@ -1640,16 +1663,51 @@ export class PlatformManager {
             metalness: 0.25,
           })
         );
-        const roofMat = this.getSharedMat(`refuge_roof_${biome.id}`, () =>
-          this.makeMat({ color: theme.canopy, roughness: 0.65 })
-        );
         const refugeMesh = new THREE.Mesh(
           this.getRefugeGeo(width, depth, biome.id, refugeHeight),
-          [structMat, accentMat, roofMat]
+          [structMat, accentMat]
         );
         refugeMesh.castShadow = true;
         refugeMesh.receiveShadow = true;
         group.add(refugeMesh);
+
+        const elasticRoof = Boolean(varianti.tettoRifugioElastico);
+        let roofMesh;
+        if (elasticRoof) {
+          const canopyHex = '#' + theme.canopy.toString(16).padStart(6, '0');
+          const roofFabricMat = this.getSharedMat(`refuge_roof_elastic_${biome.id}`, () =>
+            this.makeMat({ map: this.getAwningTex(canopyHex, '#fef3c7'), roughness: 0.6 })
+          );
+          const stitchMat = this.getSharedMat('refuge_roof_stitch', () =>
+            this.makeMat({ color: 0xfef3c7, roughness: 0.5 })
+          );
+          roofMesh = new THREE.Mesh(
+            this.getRefugeRoofGeo(width, depth, refugeHeight, true),
+            [roofFabricMat, stitchMat]
+          );
+        } else {
+          const roofMat = this.getSharedMat(`refuge_roof_${biome.id}`, () =>
+            this.makeMat({ color: theme.canopy, roughness: 0.65 })
+          );
+          roofMesh = new THREE.Mesh(
+            this.getRefugeRoofGeo(width, depth, refugeHeight, false),
+            roofMat
+          );
+        }
+        roofMesh.castShadow = true;
+        roofMesh.receiveShadow = true;
+        group.add(roofMesh);
+
+        extra.roofMesh = roofMesh;
+        extra.roofBounceAnim = 0;
+        extra.refugeAccentColor = theme.accent;
+        extra.tettoMezzaLarghezza = (width + RIFUGIO_SBALZO_TETTO) * 0.5;
+        extra.tettoOffset =
+          0.2 +
+          refugeHeight +
+          0.1 +
+          0.1 * Math.cos(0.1) -
+          (OFFSET_GIOCATORE - 0.68 - 0.05) * Math.sin(0.1);
 
         const cb = isColorblindMode();
         const embKey = cb ? 'refuge_emblema_cb' : 'refuge_emblema';
@@ -1939,6 +1997,23 @@ export class PlatformManager {
     }
     const yPos = plat.y + bounceOffset;
 
+    if (plat.isRest && plat.roofMesh) {
+      let roofSag = 0;
+      if (plat.roofBounceAnim > 0) {
+        const elapsed = (1 - plat.roofBounceAnim) * 0.33;
+        if (elapsed <= 0.08) {
+          roofSag = -0.12 * Math.sin((elapsed / 0.08) * Math.PI * 0.5);
+        } else {
+          const t = (elapsed - 0.08) / 0.25;
+          roofSag = isReducedMotion()
+            ? -0.12 * (1 - t)
+            : -0.12 * Math.cos(t * Math.PI * 1.5) * (1 - t);
+        }
+        if (isReducedMotion()) roofSag *= 0.5;
+      }
+      plat.roofMesh.position.y = roofSag;
+    }
+
     if (face === 0) {
       plat.group.position.set(u, yPos, TOWER_HALF + offset);
       plat.group.rotation.y = 0;
@@ -2053,6 +2128,9 @@ export class PlatformManager {
       }
 
       if (p.isRest) {
+        if (p.roofBounceAnim > 0) {
+          p.roofBounceAnim = Math.max(0, p.roofBounceAnim - dt / 0.33);
+        }
         const sheltered = Boolean(player && player.alRiparo && player.lastLandedPlat === p);
         if (sheltered && !p.wasSheltered && !isReducedMotion()) {
           p.refugeBounceTimer = 0.25;

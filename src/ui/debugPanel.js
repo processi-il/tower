@@ -286,6 +286,7 @@ export function initDebugPanel(game) {
       ['ripartenzaRapida', 'Ripartenza rapida'],
       ['spigoloCostante', 'Spigolo senza accelerazione'],
       ['zonaPerfettaLarga', 'Zona perfetta larga'],
+      ['tettoRifugioElastico', 'Tetto Rifugio elastico'],
     ];
     const boolRows = boolKeys
       .map(

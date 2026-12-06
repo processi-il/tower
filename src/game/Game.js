@@ -1884,7 +1884,7 @@ export class Game {
 
     if (p.vy <= 0) {
       const plats = this.platformManager.platforms;
-      const minY = p.y - 4.0;
+      const minY = p.y - 8.0;
       const maxY = p.y + 4.0;
       for (let i = 0; i < plats.length; i++) {
         const plat = plats[i];
@@ -1892,6 +1892,35 @@ export class Game {
         if (plat.y > maxY) break;
         if (plat.broken) continue;
         if (plat.type === 'blink' && !plat.solid) continue;
+
+        if (
+          varianti.tettoRifugioElastico &&
+          plat.isRest &&
+          this.rocketTarget !== plat &&
+          plat.tettoOffset !== undefined
+        ) {
+          const tettoTop = plat.y + plat.tettoOffset;
+          if (prevY >= tettoTop - 0.18 && p.y <= tettoTop + 0.06) {
+            const distRoofS = Math.abs(shortestSDiff(p.s, plat.s));
+            if (distRoofS <= plat.tettoMezzaLarghezza + PLAYER_RADIUS) {
+              p.y = tettoTop;
+              p.vy = AWNING_BOUNCE_VEL * Math.sqrt(currentBiome.gravityScale);
+              p.grounded = false;
+              p.standingPlat = null;
+              p.cornerKickAvailable = true;
+              p.isBoosted = true;
+              p.squash = 0.45;
+              plat.roofBounceAnim = 1.0;
+              this.particleManager.spawnBounceRing(
+                p.s,
+                tettoTop,
+                plat.refugeAccentColor || 0xfbbf24
+              );
+              sound.bounce();
+              break;
+            }
+          }
+        }
 
         const platTop = plat.y + plat.topOffset;
         if (prevY >= platTop - 0.18 && p.y <= platTop + 0.06) {

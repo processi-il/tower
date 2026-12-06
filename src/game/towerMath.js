@@ -7,6 +7,7 @@ export const PERIMETER = FACE_WIDTH * 4.0; // 24.0
 export const GRAVITY = -32.0;
 export const JUMP_VEL = 13.8;
 export const REFUGE_SIDE_MARGIN = 0.5;
+export const RIFUGIO_SBALZO_TETTO = 1.0;
 export const OFFSET_GIOCATORE = 0.78;
 export const RIFUGIO_SOTTO = 1.6;
 export const RIFUGIO_SOPRA = 0.6;
