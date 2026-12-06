@@ -644,6 +644,35 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
+  getMovingPlatformGeo(width, depth) {
+    const key = `moving_pedana_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const parts = [];
+      // Pedana principale (top a 0.14)
+      const deck = new THREE.BoxGeometry(width, 0.22, depth);
+      deck.translate(0, 0.03, 0);
+      parts.push(deck);
+
+      // Bordo frontale
+      const lip = new THREE.BoxGeometry(width + 0.08, 0.1, 0.1);
+      lip.translate(0, 0.08, depth * 0.5 + 0.02);
+      parts.push(lip);
+
+      // Due ganci laterali verso la rotaia
+      for (const sx of [-(width * 0.5 - 0.14), width * 0.5 - 0.14]) {
+        const hook = new THREE.BoxGeometry(0.14, 0.26, 0.18);
+        hook.translate(sx, 0.06, -depth * 0.5 + 0.04);
+        parts.push(hook);
+      }
+
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
   getCornerSlabGeo(armLen, depth, thickness) {
     const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
     if (!this.geoCache[key]) {
@@ -945,6 +974,7 @@ export class PlatformManager {
     for (const p of this.platforms) {
       this.scene.remove(p.group);
       this.disposeGroup(p.group);
+      if (p.railMesh) this.scene.remove(p.railMesh);
     }
     this.platforms = [];
     if (this.bersaglioMesh) {
@@ -1466,6 +1496,7 @@ export class PlatformManager {
             if (Math.abs(shortestSDiff(finalPos.sPos, opS)) < effHalf + op.halfWidth + opR + 0.4) {
               this.scene.remove(op.group);
               this.disposeGroup(op.group);
+              if (op.railMesh) this.scene.remove(op.railMesh);
               this.platforms.splice(i, 1);
             }
           }
@@ -1871,20 +1902,51 @@ export class PlatformManager {
       } else if (type === 'moving') {
         const liftMat = this.getSharedMat('moving', () =>
           this.makeMat({
-            color: 0xf59e0b,
-            roughness: 0.4,
-            metalness: 0.2,
+            color: 0xd99b26,
+            roughness: 0.48,
+            metalness: 0.22,
           })
         );
-        const meshMain = new THREE.Mesh(this.getBoxGeo(width, 0.24, depth), liftMat);
+        const meshMain = new THREE.Mesh(this.getMovingPlatformGeo(width, depth), liftMat);
         meshMain.castShadow = true;
         meshMain.receiveShadow = true;
         group.add(meshMain);
 
+        const actualRange = range !== null ? range : 1.8 + this.rng() * 0.8;
         extra.baseS = s;
         extra.phase = this.rng() * Math.PI * 2;
         extra.speed = 1.2 + this.rng() * 0.6;
-        extra.range = range !== null ? range : 1.8 + this.rng() * 0.8;
+        extra.range = actualRange;
+
+        // Rotaia orizzontale fissata al muro lungo il percorso
+        const ws = wrapS(s);
+        const face = Math.floor(ws / FACE_WIDTH);
+        const local = ws - face * FACE_WIDTH;
+        const leftExt = Math.min(actualRange + width * 0.5, Math.max(0.4, local - 0.05));
+        const rightExt = Math.min(actualRange + width * 0.5, Math.max(0.4, FACE_WIDTH - local - 0.05));
+        const railLen = Math.max(width, Math.round((leftExt + rightExt) * 5) / 5);
+        const railCenterLocal = local + (rightExt - leftExt) * 0.5;
+        const uRail = railCenterLocal - TOWER_HALF;
+        const railOffset = 0.08;
+        const railMat = this.getSharedMat('moving_rail', () =>
+          this.makeMat({ color: 0x475569, roughness: 0.5, metalness: 0.45 })
+        );
+        const railMesh = new THREE.Mesh(this.getBoxGeo(railLen, 0.12, 0.1), railMat);
+        if (face === 0) {
+          railMesh.position.set(uRail, y + 0.04, TOWER_HALF + railOffset);
+          railMesh.rotation.y = 0;
+        } else if (face === 1) {
+          railMesh.position.set(TOWER_HALF + railOffset, y + 0.04, -uRail);
+          railMesh.rotation.y = Math.PI / 2;
+        } else if (face === 2) {
+          railMesh.position.set(-uRail, y + 0.04, -TOWER_HALF - railOffset);
+          railMesh.rotation.y = Math.PI;
+        } else {
+          railMesh.position.set(-TOWER_HALF - railOffset, y + 0.04, uRail);
+          railMesh.rotation.y = -Math.PI / 2;
+        }
+        this.scene.add(railMesh);
+        extra.railMesh = railMesh;
       } else if (type === 'fan') {
         const pal = getFanPalette(resolvedBiomeId);
         const boxMat = this.getSharedMat(`fan_box_${resolvedBiomeId}`, () =>
@@ -2207,6 +2269,7 @@ export class PlatformManager {
         }
         this.scene.remove(p.group);
         this.disposeGroup(p.group);
+        if (p.railMesh) this.scene.remove(p.railMesh);
         this.platforms.splice(i, 1);
       }
     }
