@@ -397,6 +397,147 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
+  getCornerAwningMetalGeo(armLen, depth) {
+    const key = `cawning_metal_${armLen.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const parts = [];
+      // Cassonetti contro i due muri
+      const casZ = new THREE.BoxGeometry(armLen + 0.16, 0.22, 0.22);
+      casZ.translate(TOWER_HALF - armLen * 0.5 + 0.08, 0.02, TOWER_HALF + 0.08);
+      parts.push(casZ);
+
+      const casX = new THREE.BoxGeometry(0.22, 0.22, armLen + 0.16);
+      casX.translate(TOWER_HALF + 0.08, 0.02, TOWER_HALF - armLen * 0.5 + 0.08);
+      parts.push(casX);
+
+      // Rulli frontali lungo i due bordi esterni
+      const rulZ = new THREE.BoxGeometry(span + 0.04, 0.14, 0.14);
+      rulZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0.1, TOWER_HALF + depth + 0.02);
+      parts.push(rulZ);
+
+      const rulX = new THREE.BoxGeometry(0.14, 0.14, span + 0.04);
+      rulX.translate(TOWER_HALF + depth + 0.02, 0.1, TOWER_HALF + (depth - armLen) * 0.5);
+      parts.push(rulX);
+
+      // Bracci con giuntura sotto i due bracci della L
+      const armZ = new THREE.BoxGeometry(0.08, 0.08, 1.24);
+      armZ.rotateX(-0.29);
+      armZ.translate(TOWER_HALF - armLen + 0.22, -0.16, TOWER_HALF + depth * 0.5);
+      parts.push(armZ);
+      const jZ = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+      jZ.translate(TOWER_HALF - armLen + 0.22, -0.16, TOWER_HALF + depth * 0.5);
+      parts.push(jZ);
+
+      const armX = new THREE.BoxGeometry(1.24, 0.08, 0.08);
+      armX.rotateZ(0.29);
+      armX.translate(TOWER_HALF + depth * 0.5, -0.16, TOWER_HALF - armLen + 0.22);
+      parts.push(armX);
+      const jX = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+      jX.translate(TOWER_HALF + depth * 0.5, -0.16, TOWER_HALF - armLen + 0.22);
+      parts.push(jX);
+
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getCornerAwningScallopGeo(armLen, depth) {
+    const key = `cawning_scallop_${armLen.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const parts = [];
+      const barZ = new THREE.BoxGeometry(span + 0.04, 0.06, 0.08);
+      barZ.translate(TOWER_HALF + (depth - armLen) * 0.5, -0.04, TOWER_HALF + depth + 0.04);
+      parts.push(barZ);
+
+      const barX = new THREE.BoxGeometry(0.08, 0.06, span + 0.04);
+      barX.translate(TOWER_HALF + depth + 0.04, -0.04, TOWER_HALF + (depth - armLen) * 0.5);
+      parts.push(barX);
+
+      const teeth = Math.max(4, Math.floor(span / 0.35));
+      const tw = (span * 0.9) / teeth;
+      for (let i = 0; i < teeth; i++) {
+        const off = -span * 0.45 + tw * (i + 0.5);
+        const tZ = new THREE.BoxGeometry(tw * 0.65, 0.09, 0.07);
+        tZ.translate(TOWER_HALF + (depth - armLen) * 0.5 + off, -0.1, TOWER_HALF + depth + 0.04);
+        parts.push(tZ);
+
+        const tX = new THREE.BoxGeometry(0.07, 0.09, tw * 0.65);
+        tX.translate(TOWER_HALF + depth + 0.04, -0.1, TOWER_HALF + (depth - armLen) * 0.5 + off);
+        parts.push(tX);
+      }
+
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getCornerFanGeo(armLen, depth) {
+    const key = `cfan_geo_${armLen.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const mainParts = [];
+      const detailParts = [];
+
+      const boxZ = new THREE.BoxGeometry(span, 0.28, depth);
+      boxZ.translate(TOWER_HALF + (depth - armLen) * 0.5, -0.04, TOWER_HALF + depth * 0.5);
+      mainParts.push(boxZ);
+
+      const boxX = new THREE.BoxGeometry(depth, 0.28, armLen);
+      boxX.translate(TOWER_HALF + depth * 0.5, -0.04, TOWER_HALF - armLen * 0.5);
+      mainParts.push(boxX);
+
+      // Staffe sotto i due bracci
+      const stZ = new THREE.BoxGeometry(0.24, 0.42, 0.7);
+      stZ.translate(TOWER_HALF - armLen + 0.32, -0.35, TOWER_HALF + 0.35);
+      mainParts.push(stZ);
+
+      const stX = new THREE.BoxGeometry(0.7, 0.42, 0.24);
+      stX.translate(TOWER_HALF + 0.35, -0.35, TOWER_HALF - armLen + 0.32);
+      mainParts.push(stX);
+
+      // Griglia a lamelle sui due bracci (top = 0.14)
+      for (let k = 0; k < 4; k++) {
+        const dOff = 0.22 + (k / 3) * (depth - 0.44);
+        const slatZ = new THREE.BoxGeometry(span * 0.88, 0.04, 0.08);
+        slatZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0.12, TOWER_HALF + dOff);
+        mainParts.push(slatZ);
+
+        const slatX = new THREE.BoxGeometry(0.08, 0.04, armLen * 0.85);
+        slatX.translate(TOWER_HALF + dOff, 0.12, TOWER_HALF - armLen * 0.5);
+        mainParts.push(slatX);
+      }
+
+      // Dettaglio frontale per bioma
+      const detZ = new THREE.BoxGeometry(span * 0.75, 0.08, 0.06);
+      detZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0.02, TOWER_HALF + depth + 0.02);
+      detailParts.push(detZ);
+
+      const detX = new THREE.BoxGeometry(0.06, 0.08, span * 0.75);
+      detX.translate(TOWER_HALF + depth + 0.02, 0.02, TOWER_HALF + (depth - armLen) * 0.5);
+      detailParts.push(detX);
+
+      const mainGeo = mergeGeometries(mainParts, false);
+      const detailGeo = mergeGeometries(detailParts, false);
+      mainParts.forEach((p) => p.dispose());
+      detailParts.forEach((p) => p.dispose());
+
+      const merged = mergeGeometries([mainGeo, detailGeo], true);
+      mainGeo.dispose();
+      detailGeo.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
   getCornerSlabGeo(armLen, depth, thickness) {
     const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
     if (!this.geoCache[key]) {
@@ -1261,7 +1402,43 @@ export class PlatformManager {
     }
   }
 
-  buildCornerGeometry(group, { armLen, depth, thickness, mat, type, extra }) {
+  buildCornerGeometry(group, { armLen, depth, thickness, mat, detailMat, metalMat, type, extra }) {
+    if (type === 'awning') {
+      const metalMesh = new THREE.Mesh(this.getCornerAwningMetalGeo(armLen, depth), metalMat);
+      metalMesh.castShadow = true;
+      metalMesh.receiveShadow = true;
+      group.add(metalMesh);
+
+      const telaMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen, depth, 0.1), mat);
+      telaMesh.position.y = 0.08;
+      telaMesh.castShadow = true;
+      telaMesh.receiveShadow = true;
+      group.add(telaMesh);
+
+      const mantovana = new THREE.Mesh(this.getCornerAwningScallopGeo(armLen, depth), mat);
+      mantovana.position.y = 0.1;
+      group.add(mantovana);
+
+      extra.telaMesh = telaMesh;
+      extra.mantovana = mantovana;
+      extra.mantovanaWave = 0;
+      return;
+    }
+
+    if (type === 'fan') {
+      const fanMesh = new THREE.Mesh(this.getCornerFanGeo(armLen, depth), [mat, detailMat]);
+      fanMesh.castShadow = true;
+      fanMesh.receiveShadow = true;
+      group.add(fanMesh);
+
+      const bladeMat = this.getSharedMat('blade', () => new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      const blade = new THREE.Mesh(this.getBoxGeo(0.95, 0.05, 0.2), bladeMat);
+      blade.position.set(TOWER_HALF + depth * 0.5, 0.08, TOWER_HALF + depth * 0.5);
+      group.add(blade);
+      extra.blade = blade;
+      return;
+    }
+
     const slabMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen, depth, thickness), mat);
     slabMesh.castShadow = true;
     slabMesh.receiveShadow = true;
@@ -1271,20 +1448,11 @@ export class PlatformManager {
       const railMat = this.getSharedMat('rail', () => this.makeMat({ color: 0x475569, roughness: 0.5 }));
       const railMesh = new THREE.Mesh(this.getCornerRailGeo(armLen, depth), railMat);
       group.add(railMesh);
-    } else if (type === 'awning' || type === 'fragile_awning') {
+    } else if (type === 'fragile_awning') {
       const stripeMat = this.getSharedMat('stripe', () => this.makeMat({ color: 0xffffff, roughness: 0.5 }));
       const stripe = new THREE.Mesh(this.getBoxGeo(depth + 0.02, thickness + 0.02, depth + 0.02), stripeMat);
       stripe.position.set(TOWER_HALF + depth * 0.5, 0, TOWER_HALF + depth * 0.5);
       group.add(stripe);
-    } else if (type === 'fan') {
-      const bladeMat = this.getSharedMat('blade', () => new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
-      const blade = new THREE.Mesh(
-        this.getBoxGeo(0.95, 0.06, 0.22),
-        bladeMat
-      );
-      blade.position.set(TOWER_HALF + depth * 0.5, 0.2, TOWER_HALF + depth * 0.5);
-      group.add(blade);
-      extra.blade = blade;
     }
   }
 
@@ -1297,10 +1465,15 @@ export class PlatformManager {
 
     if (isCorner) {
       let mat;
+      let detailMat = null;
+      let metalMat = null;
       if (type === 'awning') {
         const pal = getAwningPalette(resolvedBiomeId);
-        mat = this.getSharedMat(`corner_awning_${resolvedBiomeId}`, () =>
-          this.makeMat({ map: this.getAwningTex(pal.stripeA, pal.stripeB), roughness: 0.65 })
+        mat = this.getSharedMat(`awning_tela_${resolvedBiomeId}`, () =>
+          this.makeMat({ map: this.getAwningTex(pal.stripeA, pal.stripeB), roughness: 0.55 })
+        );
+        metalMat = this.getSharedMat(`awning_metal_${resolvedBiomeId}`, () =>
+          this.makeMat({ color: pal.metal, roughness: 0.45, metalness: 0.35 })
         );
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
@@ -1313,9 +1486,20 @@ export class PlatformManager {
         );
         extra.broken = false;
       } else if (type === 'fan') {
-        mat = this.getSharedMat('corner_fan', () =>
-          this.makeMat({ color: 0x38bdf8, roughness: 0.35, metalness: 0.25 })
+        const pal = getFanPalette(resolvedBiomeId);
+        mat = this.getSharedMat(`fan_box_${resolvedBiomeId}`, () =>
+          this.makeMat({ color: pal.box, roughness: pal.roughness, metalness: pal.metalness })
         );
+        detailMat = this.getSharedMat(`fan_detail_${resolvedBiomeId}`, () =>
+          this.makeMat({
+            color: pal.detail,
+            emissive: pal.detailEmissive,
+            emissiveIntensity: pal.detailEmissiveIntensity,
+            roughness: pal.detailRoughness,
+            metalness: pal.detailMetalness,
+          })
+        );
+        extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'blink') {
         mat = this.makeMat({
           map: this.blinkTex,
@@ -1352,6 +1536,8 @@ export class PlatformManager {
         depth,
         thickness: type === 'awning' || type === 'fragile_awning' ? 0.22 : thickness,
         mat,
+        detailMat,
+        metalMat,
         type,
         extra,
       });
@@ -1646,8 +1832,27 @@ export class PlatformManager {
   }
 
   syncTransform(plat) {
+    let awningSag = 0;
+    if (plat.type === 'awning') {
+      if (plat.bounceAnim > 0) {
+        const elapsed = (1 - plat.bounceAnim) * 0.33;
+        if (elapsed <= 0.08) {
+          awningSag = -0.15 * Math.sin((elapsed / 0.08) * Math.PI * 0.5);
+        } else {
+          const t = (elapsed - 0.08) / 0.25;
+          awningSag = isReducedMotion()
+            ? -0.15 * (1 - t)
+            : -0.15 * Math.cos(t * Math.PI * 1.5) * (1 - t);
+        }
+        if (isReducedMotion()) awningSag *= 0.5;
+      }
+      if (plat.telaMesh) plat.telaMesh.position.y = (plat.isCorner ? 0.08 : 0) + awningSag;
+      if (plat.mantovana) plat.mantovana.position.y = 0.1 + (plat.mantovanaWave || 0) + awningSag;
+    }
+
     if (plat.isCorner) {
-      plat.group.position.set(0, plat.y - plat.bounceAnim * 0.25, 0);
+      const yOff = plat.type === 'awning' ? 0 : -plat.bounceAnim * 0.25;
+      plat.group.position.set(0, plat.y + yOff, 0);
       return;
     }
 
@@ -1665,21 +1870,6 @@ export class PlatformManager {
     const offset = 0.68;
     let bounceOffset = -plat.bounceAnim * 0.25;
     if (plat.type === 'awning') {
-      let sag = 0;
-      if (plat.bounceAnim > 0) {
-        const elapsed = (1 - plat.bounceAnim) * 0.33;
-        if (elapsed <= 0.08) {
-          sag = -0.15 * Math.sin((elapsed / 0.08) * Math.PI * 0.5);
-        } else {
-          const t = (elapsed - 0.08) / 0.25;
-          sag = isReducedMotion()
-            ? -0.15 * (1 - t)
-            : -0.15 * Math.cos(t * Math.PI * 1.5) * (1 - t);
-        }
-        if (isReducedMotion()) sag *= 0.5;
-      }
-      if (plat.telaMesh) plat.telaMesh.position.y = sag;
-      if (plat.mantovana) plat.mantovana.position.y = 0.1 + (plat.mantovanaWave || 0) + sag;
       bounceOffset = 0;
     }
     const yPos = plat.y + bounceOffset;
