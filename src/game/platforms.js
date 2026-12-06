@@ -26,6 +26,7 @@ import {
   createRefugeShieldTexture,
   createFasciaPerfettaTexture,
   createEmblemaRifugioTexture,
+  createRadialGlowTexture,
 } from './pixelTextures.js';
 import { saveManager, isReducedFlashes, isReducedMotion, isColorblindMode } from './save.js';
 import { sound } from './audio.js';
@@ -207,6 +208,10 @@ export class PlatformManager {
       this.fanAirMesh.count = 0;
       this.fanAirMesh.visible = false;
     }
+    if (this.wallShadowMesh) {
+      this.wallShadowMesh.count = 0;
+      this.wallShadowMesh.visible = false;
+    }
     this.highestY = 0;
     this.lastS = 3.0;
     this.lastIsCorner = false;
@@ -269,6 +274,24 @@ export class PlatformManager {
     this.fanAirMesh.count = 0;
     this.fanAirMesh.visible = false;
     this.scene.add(this.fanAirMesh);
+
+    // Ombra di contatto sul muro per tutte le piattaforme (1 InstancedMesh, pool 48)
+    this.wallShadowGeo = new THREE.PlaneGeometry(1, 1);
+    this.wallShadowTex = createRadialGlowTexture('rgba(2, 6, 23, 0.6)', 'rgba(2, 6, 23, 0)');
+    this.wallShadowMat = new THREE.MeshBasicMaterial({
+      map: this.wallShadowTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    this.wallShadowMesh = new THREE.InstancedMesh(this.wallShadowGeo, this.wallShadowMat, 48);
+    this.wallShadowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.wallShadowMesh.frustumCulled = false;
+    this.wallShadowMesh.count = 0;
+    this.wallShadowMesh.visible = false;
+    this.scene.add(this.wallShadowMesh);
   }
 
   setQuality(q) {
@@ -1070,6 +1093,10 @@ export class PlatformManager {
     if (this.fanAirMesh) {
       this.fanAirMesh.count = 0;
       this.fanAirMesh.visible = false;
+    }
+    if (this.wallShadowMesh) {
+      this.wallShadowMesh.count = 0;
+      this.wallShadowMesh.visible = false;
     }
     this.highestY = startY;
     const isCpStart = Boolean(startOptions?.isRest);
@@ -2131,14 +2158,6 @@ export class PlatformManager {
         const rim = new THREE.Mesh(this.getBoxGeo(width + 0.04, 0.06, 0.1), rimMat);
         rim.position.set(0, 0.09, depth * 0.46);
         group.add(rim);
-
-        // Ombra di contatto sul muro della torre per staccare la cornice dalla facciata
-        const shadowMat = this.getSharedMat('ice_wall_shadow', () =>
-          new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.55 })
-        );
-        const wallShadow = new THREE.Mesh(this.getBoxGeo(width + 0.06, 0.12, 0.06), shadowMat);
-        wallShadow.position.set(0, -0.1, -depth * 0.48);
-        group.add(wallShadow);
       }
     }
 
@@ -2517,6 +2536,73 @@ export class PlatformManager {
       } else {
         this.fanAirMesh.count = 0;
         this.fanAirMesh.visible = false;
+      }
+    }
+
+    // Ombra di contatto sul muro per tutte le piattaforme (Media e Alta)
+    if (this.wallShadowMesh) {
+      if (this.quality !== 'low') {
+        const camY = cullBelowY + 24;
+        const wallOffset = 0.03;
+        let wIdx = 0;
+        const setWallShadow = (sVal, yVal, scaleX) => {
+          const ws = wrapS(sVal);
+          const face = Math.floor(ws / FACE_WIDTH);
+          const local = ws - face * FACE_WIDTH;
+          const u = local - TOWER_HALF;
+          let wx = 0;
+          let wz = 0;
+          let rotY = 0;
+          if (face === 0) {
+            wx = u;
+            wz = TOWER_HALF + wallOffset;
+            rotY = 0;
+          } else if (face === 1) {
+            wx = TOWER_HALF + wallOffset;
+            wz = -u;
+            rotY = Math.PI / 2;
+          } else if (face === 2) {
+            wx = -u;
+            wz = -TOWER_HALF - wallOffset;
+            rotY = Math.PI;
+          } else {
+            wx = -TOWER_HALF - wallOffset;
+            wz = u;
+            rotY = -Math.PI / 2;
+          }
+          this._bersaglioDummy.position.set(wx, yVal, wz);
+          this._bersaglioDummy.rotation.set(0, rotY, 0);
+          this._bersaglioDummy.scale.set(scaleX, 0.55, 1);
+          this._bersaglioDummy.updateMatrix();
+          this.wallShadowMesh.setMatrixAt(wIdx++, this._bersaglioDummy.matrix);
+        };
+
+        for (let i = 0; i < this.platforms.length && wIdx < 48; i++) {
+          const p = this.platforms[i];
+          if (p.isRest || p.broken) continue;
+          if (p.y < camY - 10 || p.y > camY + 18) continue;
+          const yPos = p.y - 0.12;
+          if (p.isCorner) {
+            if (wIdx + 2 > 48) break;
+            setWallShadow(p.s - p.halfWidth * 0.45, yPos, p.halfWidth * 0.9);
+            setWallShadow(p.s + p.halfWidth * 0.45, yPos, p.halfWidth * 0.9);
+          } else if (p.type === 'moving') {
+            const tr = getPerimeterTransformInto(p.s, wallOffset, this._bersaglioTr);
+            this._bersaglioDummy.position.set(tr.x, yPos, tr.z);
+            this._bersaglioDummy.rotation.set(0, tr.angle, 0);
+            this._bersaglioDummy.scale.set(p.width + 0.35, 0.55, 1);
+            this._bersaglioDummy.updateMatrix();
+            this.wallShadowMesh.setMatrixAt(wIdx++, this._bersaglioDummy.matrix);
+          } else {
+            setWallShadow(p.s, yPos, p.width + 0.35);
+          }
+        }
+        this.wallShadowMesh.count = wIdx;
+        this.wallShadowMesh.visible = wIdx > 0;
+        if (wIdx > 0) this.wallShadowMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        this.wallShadowMesh.count = 0;
+        this.wallShadowMesh.visible = false;
       }
     }
   }

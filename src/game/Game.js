@@ -351,6 +351,7 @@ export class Game {
       this.particleManager.spawnCube(0, 2, 0, 0, 1, 0, 0xfacc15, 0.2, 0.5, -10);
       if (this.platformManager.bersaglioMesh) this.platformManager.bersaglioMesh.visible = true;
       if (this.platformManager.fanAirMesh) this.platformManager.fanAirMesh.visible = true;
+      if (this.platformManager.wallShadowMesh) this.platformManager.wallShadowMesh.visible = true;
       if (this.furiaAura) this.furiaAura.visible = true;
       if (this.recordLineGroup) this.recordLineGroup.visible = true;
       if (this.cornerRing) this.cornerRing.visible = true;
