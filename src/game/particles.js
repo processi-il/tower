@@ -219,8 +219,8 @@ export class ParticleManager {
         -0.5 + Math.random() * 2.0,
         (Math.random() - 0.5) * 3.2,
         col,
-        0.5,
-        1.3,
+        0.55,
+        2.1,
         -20
       );
     }

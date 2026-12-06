@@ -185,30 +185,59 @@ export function createStripeTexture(colorA, colorB) {
   return tex;
 }
 
-export function createFragileAwningTexture(colorA, colorB) {
+export function createFragileSlabTexture(biomeId = 'awnings') {
   const tex = makePixelCanvas(64, (ctx) => {
-    ctx.fillStyle = colorA;
+    const isIndustrial = biomeId === 'industrial';
+    const isVolcano = biomeId === 'volcano';
+    const base = isVolcano ? '#292524' : isIndustrial ? '#a8a29e' : '#78716c';
+    const grain = isVolcano ? '#1c1917' : isIndustrial ? '#78716c' : '#57534e';
+    const crack = isVolcano ? '#f97316' : '#1c1917';
+
+    ctx.fillStyle = base;
     ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = colorB;
-    for (let x = 0; x < 64; x += 16) {
-      ctx.fillRect(x, 0, 8, 64);
+
+    // Venature / scanalature longitudinali
+    ctx.fillStyle = grain;
+    for (let y = 6; y < 64; y += 12) {
+      ctx.fillRect(0, y, 64, 2);
     }
-    // Toppe e strappi visibili (anche per daltonici)
-    ctx.fillStyle = '#fef3c7';
-    ctx.fillRect(10, 14, 14, 12);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(38, 28, 12, 10);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 2;
+
+    // Nastro bianco-rosso consumato sul bordo frontale in Cantiere
+    if (isIndustrial) {
+      for (let x = 0; x < 64; x += 16) {
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(x, 48, 8, 12);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(x + 8, 48, 8, 12);
+      }
+      ctx.fillStyle = 'rgba(28,25,23,0.45)';
+      ctx.fillRect(12, 48, 8, 12);
+      ctx.fillRect(44, 50, 10, 10);
+    }
+
+    // Crepe evidenti su tutta la superficie (distinguibili anche senza colore)
+    ctx.strokeStyle = crack;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(14, 42);
-    ctx.lineTo(26, 54);
-    ctx.moveTo(42, 8);
-    ctx.lineTo(54, 22);
+    ctx.moveTo(6, 4);
+    ctx.lineTo(18, 22);
+    ctx.lineTo(12, 38);
+    ctx.lineTo(24, 58);
+    ctx.moveTo(36, 2);
+    ctx.lineTo(30, 20);
+    ctx.lineTo(44, 34);
+    ctx.lineTo(38, 60);
+    ctx.moveTo(52, 8);
+    ctx.lineTo(48, 28);
+    ctx.lineTo(58, 46);
     ctx.stroke();
   });
   tex.repeat.set(2, 1);
   return tex;
+}
+
+export function createFragileAwningTexture(colorA, colorB) {
+  return createFragileSlabTexture(colorA === '#292524' ? 'volcano' : 'awnings');
 }
 
 export function createBlinkStripeTexture(bgHex, stripeHex) {

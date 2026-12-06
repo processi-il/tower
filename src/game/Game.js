@@ -324,6 +324,10 @@ export class Game {
         this.platformManager.spawnPlatform({ s: 9, y: 92, width: 2.2, type: 'fan', isMainPath: false, biomeId: bId });
         this.platformManager.spawnPlatform({ s: 6, y: 94, width: 2.2, type: 'fan', isCorner: true, cornerIndex: 1, isMainPath: false, biomeId: bId });
       }
+      for (const bId of ['awnings', 'industrial', 'volcano']) {
+        this.platformManager.spawnPlatform({ s: 15, y: 42, width: 2.2, type: 'fragile_awning', isMainPath: false, biomeId: bId });
+        this.platformManager.spawnPlatform({ s: 12, y: 44, width: 2.2, type: 'fragile_awning', isCorner: true, cornerIndex: 1, isMainPath: false, biomeId: bId });
+      }
       for (let i = 0; i < BIOMES.length; i++) {
         this.platformManager.spawnPlatform({
           s: 3 + (i % 4) * 6,
@@ -2012,9 +2016,18 @@ export class Game {
                 this.triggerShake(0.2, 0.15);
               }
               if (plat.type === 'fragile_awning') {
+                plat.group.position.y -= 0.04;
+                this.particleManager.spawnLandingDust(p.s, platTop, 'dust');
                 this.platformManager.rompiFragile(plat);
-                this.particleManager.spawnFragileFragments(p.s, platTop, 0x78716c, 0x57534e);
-                this.triggerShake(0.16, 0.12);
+                this.particleManager.spawnFragileFragments(
+                  p.s,
+                  platTop,
+                  plat.fragCol1 ?? 0x78716c,
+                  plat.fragCol2 ?? 0x57534e
+                );
+                if (!isReducedMotion()) {
+                  this.triggerShake(0.16, 0.12);
+                }
                 sound.crack();
               } else if (!isPerfect) {
                 sound.land(plat.type, currentBiome.id);

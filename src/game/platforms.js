@@ -19,7 +19,7 @@ import { getBiomeForHeight } from './biomes.js';
 import {
   createBrickTexture,
   createStripeTexture,
-  createFragileAwningTexture,
+  createFragileSlabTexture,
   createBlinkStripeTexture,
   createRefugeShieldTexture,
   createFasciaPerfettaTexture,
@@ -82,6 +82,29 @@ const FAN_BIOME_PALETTES = {
 };
 function getFanPalette(biomeId) {
   return FAN_BIOME_PALETTES[biomeId] || FAN_BIOME_PALETTES.industrial;
+}
+const FRAGILE_BIOME_PALETTES = {
+  awnings: {
+    fragCol1: 0x78716c,
+    fragCol2: 0x57534e,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+  },
+  industrial: {
+    fragCol1: 0xa8a29e,
+    fragCol2: 0xdc2626,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+  },
+  volcano: {
+    fragCol1: 0x292524,
+    fragCol2: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.28,
+  },
+};
+function getFragilePalette(biomeId) {
+  return FRAGILE_BIOME_PALETTES[biomeId] || FRAGILE_BIOME_PALETTES.awnings;
 }
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
 
@@ -195,7 +218,7 @@ export class PlatformManager {
     this.rng = mulberry32(this.seed);
     this.balconyTex = createBrickTexture('#f1e5d6', 'rgba(0,0,0,0.2)', 2, 1);
     this.awningTexCache = {};
-    this.fragileAwningTex = createFragileAwningTexture('#57534e', '#44403c');
+    this.fragileTexCache = {};
     this.blinkTex = createBlinkStripeTexture('#0891b2', '#67e8f9');
     this.geoCache = {};
     this.matCache = {};
@@ -538,6 +561,45 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
+  getFragileSlabGeo(width, depth) {
+    const key = `fragile_slab_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const slab = new THREE.BoxGeometry(width, 0.22, depth);
+      slab.translate(0, 0.03, 0);
+      // Un solo sostegno debole e storto
+      const bracket = new THREE.BoxGeometry(0.24, 0.44, 0.72);
+      bracket.rotateZ(0.14);
+      bracket.translate(-width * 0.22, -0.28, -depth * 0.5 + 0.34);
+      const merged = mergeGeometries([slab, bracket], false);
+      slab.dispose();
+      bracket.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getCornerFragileSlabGeo(armLen, depth) {
+    const key = `cfragile_slab_${armLen.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const span = armLen + depth;
+      const armZ = new THREE.BoxGeometry(span, 0.22, depth);
+      armZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0.03, TOWER_HALF + depth * 0.5);
+      const armX = new THREE.BoxGeometry(depth, 0.22, armLen);
+      armX.translate(TOWER_HALF + depth * 0.5, 0.03, TOWER_HALF - armLen * 0.5);
+      const bracket = new THREE.BoxGeometry(0.24, 0.44, 0.72);
+      bracket.rotateZ(0.14);
+      bracket.translate(TOWER_HALF - armLen * 0.45, -0.28, TOWER_HALF + 0.34);
+      const merged = mergeGeometries([armZ, armX, bracket], false);
+      armZ.dispose();
+      armX.dispose();
+      bracket.dispose();
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
   getCornerSlabGeo(armLen, depth, thickness) {
     const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
     if (!this.geoCache[key]) {
@@ -792,6 +854,13 @@ export class PlatformManager {
         }
       }
     });
+  }
+
+  getFragileTex(biomeId) {
+    if (!this.fragileTexCache[biomeId]) {
+      this.fragileTexCache[biomeId] = createFragileSlabTexture(biomeId);
+    }
+    return this.fragileTexCache[biomeId];
   }
 
   getAwningTex(colorA, colorB = '#ffffff') {
@@ -1439,6 +1508,14 @@ export class PlatformManager {
       return;
     }
 
+    if (type === 'fragile_awning') {
+      const fragMesh = new THREE.Mesh(this.getCornerFragileSlabGeo(armLen, depth), mat);
+      fragMesh.castShadow = true;
+      fragMesh.receiveShadow = true;
+      group.add(fragMesh);
+      return;
+    }
+
     const slabMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen, depth, thickness), mat);
     slabMesh.castShadow = true;
     slabMesh.receiveShadow = true;
@@ -1448,11 +1525,6 @@ export class PlatformManager {
       const railMat = this.getSharedMat('rail', () => this.makeMat({ color: 0x475569, roughness: 0.5 }));
       const railMesh = new THREE.Mesh(this.getCornerRailGeo(armLen, depth), railMat);
       group.add(railMesh);
-    } else if (type === 'fragile_awning') {
-      const stripeMat = this.getSharedMat('stripe', () => this.makeMat({ color: 0xffffff, roughness: 0.5 }));
-      const stripe = new THREE.Mesh(this.getBoxGeo(depth + 0.02, thickness + 0.02, depth + 0.02), stripeMat);
-      stripe.position.set(TOWER_HALF + depth * 0.5, 0, TOWER_HALF + depth * 0.5);
-      group.add(stripe);
     }
   }
 
@@ -1477,14 +1549,18 @@ export class PlatformManager {
         );
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
-        mat = this.getSharedMat('corner_fragile', () =>
+        const pal = getFragilePalette(resolvedBiomeId);
+        mat = this.getSharedMat(`fragile_${resolvedBiomeId}`, () =>
           this.makeMat({
-            map: this.fragileAwningTex,
-            color: 0xd6d3d1,
-            roughness: 0.95,
+            map: this.getFragileTex(resolvedBiomeId),
+            emissive: pal.emissive,
+            emissiveIntensity: pal.emissiveIntensity,
+            roughness: 0.92,
           })
         );
         extra.broken = false;
+        extra.fragCol1 = pal.fragCol1;
+        extra.fragCol2 = pal.fragCol2;
       } else if (type === 'fan') {
         const pal = getFanPalette(resolvedBiomeId);
         mat = this.getSharedMat(`fan_box_${resolvedBiomeId}`, () =>
@@ -1545,9 +1621,6 @@ export class PlatformManager {
       // Corner 1 is (+X, +Z) -> rotY = 0; Corner 2 -> +PI/2; Corner 3 -> +PI; Corner 0 -> -PI/2
       const rotMap = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
       inner.rotation.y = rotMap[cornerIndex];
-      if (type === 'fragile_awning') {
-        inner.rotation.z = 0.06; // Visibly sagging/damaged corner
-      }
       extra.visualGroup = inner;
       group.add(inner);
     } else {
@@ -1675,30 +1748,22 @@ export class PlatformManager {
         extra.mantovanaWave = 0;
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
-        const wornMat = this.getSharedMat('fragile_awning', () =>
+        const pal = getFragilePalette(resolvedBiomeId);
+        const wornMat = this.getSharedMat(`fragile_${resolvedBiomeId}`, () =>
           this.makeMat({
-            map: this.fragileAwningTex,
-            color: 0x78716c,
-            roughness: 0.95,
+            map: this.getFragileTex(resolvedBiomeId),
+            emissive: pal.emissive,
+            emissiveIntensity: pal.emissiveIntensity,
+            roughness: 0.92,
           })
         );
-        const visualGroup = new THREE.Group();
-        const halfW = width * 0.44;
-        const halfGeo = this.getBoxGeo(halfW, 0.18, depth * 1.04);
-        const leftHalf = new THREE.Mesh(halfGeo, wornMat);
-        leftHalf.position.set(-halfW * 0.58, -0.02, 0);
-        leftHalf.rotation.set(0.24, 0, -0.09);
-        leftHalf.castShadow = true;
-
-        const rightHalf = new THREE.Mesh(halfGeo, wornMat);
-        rightHalf.position.set(halfW * 0.58, -0.04, 0);
-        rightHalf.rotation.set(0.26, 0, 0.11);
-        rightHalf.castShadow = true;
-
-        visualGroup.add(leftHalf, rightHalf);
-        group.add(visualGroup);
-        extra.visualGroup = visualGroup;
+        const fragMesh = new THREE.Mesh(this.getFragileSlabGeo(width, depth), wornMat);
+        fragMesh.castShadow = true;
+        fragMesh.receiveShadow = true;
+        group.add(fragMesh);
         extra.broken = false;
+        extra.fragCol1 = pal.fragCol1;
+        extra.fragCol2 = pal.fragCol2;
       } else if (type === 'moving') {
         const liftMat = this.getSharedMat('moving', () =>
           this.makeMat({
