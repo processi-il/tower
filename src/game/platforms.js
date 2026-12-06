@@ -30,7 +30,14 @@ import { sound } from './audio.js';
 import { varianti } from './varianti.js';
 import { raggioPerfetto } from './perfetto.js';
 
-const AWNING_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
+const AWNING_BIOME_PALETTES = {
+  awnings: { stripeA: '#dc2626', stripeB: '#fef3c7', metal: 0x334155 },
+  garden: { stripeA: '#65a30d', stripeB: '#fef3c7', metal: 0x365314 },
+  stratosphere: { stripeA: '#38bdf8', stripeB: '#f8fafc', metal: 0x475569 },
+};
+function getAwningPalette(biomeId) {
+  return AWNING_BIOME_PALETTES[biomeId] || AWNING_BIOME_PALETTES.awnings;
+}
 const RISKY_TYPES = new Set(['fragile_awning', 'blink', 'moving']);
 
 export function distanzaMassimaSalto(sDa, sA, daSpigolo = false, aSpigolo = false) {
@@ -208,6 +215,52 @@ export class PlatformManager {
       parts.forEach((p) => p.dispose());
       merged.userData.shared = true;
       this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getAwningMetalGeo(width, depth) {
+    const key = `awning_metal_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const parts = [];
+      // Cassonetto contro il muro
+      const cassonetto = new THREE.BoxGeometry(width + 0.06, 0.22, 0.22);
+      cassonetto.translate(0, 0.02, -depth * 0.5 + 0.08);
+      parts.push(cassonetto);
+
+      // Due bracci inclinati con giuntura a metà
+      for (const sx of [-(width * 0.5 - 0.22), width * 0.5 - 0.22]) {
+        const arm = new THREE.BoxGeometry(0.08, 0.08, 1.26);
+        arm.rotateX(-0.29);
+        arm.translate(sx, -0.16, 0.02);
+        parts.push(arm);
+
+        const joint = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+        joint.translate(sx, -0.16, 0.02);
+        parts.push(joint);
+      }
+
+      // Rullo frontale
+      const rullo = new THREE.BoxGeometry(width + 0.04, 0.14, 0.14);
+      rullo.translate(0, 0.1, depth * 0.5 + 0.02);
+      parts.push(rullo);
+
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      merged.userData.shared = true;
+      this.geoCache[key] = merged;
+    }
+    return this.geoCache[key];
+  }
+
+  getAwningTelaGeo(width, depth) {
+    const key = `awning_tela_${width.toFixed(2)}_${depth.toFixed(2)}`;
+    if (!this.geoCache[key]) {
+      const tela = new THREE.BoxGeometry(width, 0.1, depth);
+      tela.rotateX(-0.07);
+      tela.translate(0, 0.08, 0);
+      tela.userData.shared = true;
+      this.geoCache[key] = tela;
     }
     return this.geoCache[key];
   }
@@ -491,11 +544,12 @@ export class PlatformManager {
     });
   }
 
-  getAwningTex(hexColor) {
-    if (!this.awningTexCache[hexColor]) {
-      this.awningTexCache[hexColor] = createStripeTexture(hexColor, '#ffffff');
+  getAwningTex(colorA, colorB = '#ffffff') {
+    const key = `${colorA}_${colorB}`;
+    if (!this.awningTexCache[key]) {
+      this.awningTexCache[key] = createStripeTexture(colorA, colorB);
     }
-    return this.awningTexCache[hexColor];
+    return this.awningTexCache[key];
   }
 
   reset(
@@ -1044,6 +1098,7 @@ export class PlatformManager {
         isMainPath: true,
         isRest,
         range,
+        biomeId: biome.id,
       });
       if (isRest) {
         this.ultimoRifugio = spawned;
@@ -1081,6 +1136,7 @@ export class PlatformManager {
             isCorner: false,
             isMainPath: false,
             range: altRange,
+            biomeId: biome.id,
           });
         }
       }
@@ -1119,18 +1175,19 @@ export class PlatformManager {
     }
   }
 
-  spawnPlatform({ s, y, width, type, isStarter = false, isCorner = false, cornerIndex = 0, isMainPath = true, isRest = false, range = null }) {
+  spawnPlatform({ s, y, width, type, isStarter = false, isCorner = false, cornerIndex = 0, isMainPath = true, isRest = false, range = null, biomeId = null }) {
     const group = new THREE.Group();
     const depth = 1.35;
     const thickness = 0.28;
     const extra = {};
+    const resolvedBiomeId = biomeId || getBiomeForHeight(y).id;
 
     if (isCorner) {
       let mat;
       if (type === 'awning') {
-        const hex = AWNING_COLORS[Math.floor(this.rng() * AWNING_COLORS.length)];
-        mat = this.getSharedMat(`corner_awning_${hex}`, () =>
-          this.makeMat({ map: this.getAwningTex(hex), roughness: 0.65 })
+        const pal = getAwningPalette(resolvedBiomeId);
+        mat = this.getSharedMat(`corner_awning_${resolvedBiomeId}`, () =>
+          this.makeMat({ map: this.getAwningTex(pal.stripeA, pal.stripeB), roughness: 0.65 })
         );
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
@@ -1285,29 +1342,38 @@ export class PlatformManager {
         );
         group.add(railMesh);
       } else if (type === 'awning') {
-        const hex = AWNING_COLORS[Math.floor(this.rng() * AWNING_COLORS.length)];
-        const tentMat = this.getSharedMat(`awning_${hex}`, () =>
+        const pal = getAwningPalette(resolvedBiomeId);
+        const tentMat = this.getSharedMat(`awning_tela_${resolvedBiomeId}`, () =>
           this.makeMat({
-            map: this.getAwningTex(hex),
+            map: this.getAwningTex(pal.stripeA, pal.stripeB),
             roughness: 0.55,
           })
         );
-        const visualGroup = new THREE.Group();
-        const meshMain = new THREE.Mesh(this.getBoxGeo(width, 0.24, depth * 1.08), tentMat);
-        meshMain.rotation.x = 0.14;
-        meshMain.castShadow = true;
-        meshMain.receiveShadow = true;
-        visualGroup.add(meshMain);
-
-        // Bordo smerlato lungo il fronte della tenda
-        const trimMat = this.getSharedMat('awning_trim', () =>
-          this.makeMat({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.2 })
+        const metalMat = this.getSharedMat(`awning_metal_${resolvedBiomeId}`, () =>
+          this.makeMat({
+            color: pal.metal,
+            roughness: 0.45,
+            metalness: 0.35,
+          })
         );
-        const trim = new THREE.Mesh(this.getAwningScallopGeo(width, depth), trimMat);
-        visualGroup.add(trim);
+        const metalMesh = new THREE.Mesh(this.getAwningMetalGeo(width, depth), metalMat);
+        metalMesh.castShadow = true;
+        metalMesh.receiveShadow = true;
+        group.add(metalMesh);
 
-        group.add(visualGroup);
-        extra.visualGroup = visualGroup;
+        const telaMesh = new THREE.Mesh(this.getAwningTelaGeo(width, depth), tentMat);
+        telaMesh.castShadow = true;
+        telaMesh.receiveShadow = true;
+        group.add(telaMesh);
+
+        // Mantovana smerlata lungo il rullo frontale (stesso colore delle righe, non emissiva)
+        const mantovana = new THREE.Mesh(this.getAwningScallopGeo(width, depth), tentMat);
+        mantovana.position.set(0, 0.1, 0.02);
+        group.add(mantovana);
+
+        extra.telaMesh = telaMesh;
+        extra.mantovana = mantovana;
+        extra.mantovanaWave = 0;
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
         const wornMat = this.getSharedMat('fragile_awning', () =>
@@ -1474,7 +1540,26 @@ export class PlatformManager {
     const local = wrapS(plat.s) - face * FACE_WIDTH;
     const u = local - TOWER_HALF;
     const offset = 0.68;
-    const yPos = plat.y - plat.bounceAnim * 0.25;
+    let bounceOffset = -plat.bounceAnim * 0.25;
+    if (plat.type === 'awning') {
+      let sag = 0;
+      if (plat.bounceAnim > 0) {
+        const elapsed = (1 - plat.bounceAnim) * 0.33;
+        if (elapsed <= 0.08) {
+          sag = -0.15 * Math.sin((elapsed / 0.08) * Math.PI * 0.5);
+        } else {
+          const t = (elapsed - 0.08) / 0.25;
+          sag = isReducedMotion()
+            ? -0.15 * (1 - t)
+            : -0.15 * Math.cos(t * Math.PI * 1.5) * (1 - t);
+        }
+        if (isReducedMotion()) sag *= 0.5;
+      }
+      if (plat.telaMesh) plat.telaMesh.position.y = sag;
+      if (plat.mantovana) plat.mantovana.position.y = 0.1 + (plat.mantovanaWave || 0) + sag;
+      bounceOffset = 0;
+    }
+    const yPos = plat.y + bounceOffset;
 
     if (face === 0) {
       plat.group.position.set(u, yPos, TOWER_HALF + offset);
@@ -1510,13 +1595,16 @@ export class PlatformManager {
       const p = this.platforms[i];
 
       if (p.bounceAnim > 0) {
-        p.bounceAnim = Math.max(0, p.bounceAnim - dt * 5.5);
+        p.bounceAnim = Math.max(
+          0,
+          p.bounceAnim - (p.type === 'awning' ? dt / 0.33 : dt * 5.5)
+        );
       }
 
-      if (p.type === 'awning' && p.visualGroup) {
-        const pulse = Math.sin(this.worldTime * 5.2 + (p.phase || 0));
-        p.visualGroup.position.y = pulse * 0.05;
-        p.visualGroup.scale.y = 1 + pulse * 0.12;
+      if (p.type === 'awning' && p.mantovana) {
+        p.mantovanaWave = isReducedMotion()
+          ? 0
+          : Math.sin(this.worldTime * 3.8 + (p.phase || 0)) * 0.025;
       }
 
       if (p.type === 'moving') {

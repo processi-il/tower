@@ -316,6 +316,10 @@ export class Game {
         this.platformManager.spawnPlatform({ s: 3 + (i % 4) * 6, y: 1 + i * 2, width: 2.2, type: types[i], isMainPath: false });
         this.platformManager.spawnPlatform({ s: (i % 4) * 6, y: 2 + i * 2, width: 2.2, type: types[i], isCorner: true, cornerIndex: i % 4, isMainPath: false });
       }
+      for (const bId of ['awnings', 'garden', 'stratosphere']) {
+        this.platformManager.spawnPlatform({ s: 3, y: 42, width: 2.2, type: 'awning', isMainPath: false, biomeId: bId });
+        this.platformManager.spawnPlatform({ s: 0, y: 44, width: 2.2, type: 'awning', isCorner: true, cornerIndex: 1, isMainPath: false, biomeId: bId });
+      }
       for (let i = 0; i < BIOMES.length; i++) {
         this.platformManager.spawnPlatform({
           s: 3 + (i % 4) * 6,
