@@ -106,6 +106,18 @@ export class ChestOpener {
     this.playerRig.root.scale.setScalar(1.35);
     this.playerRig.root.visible = false;
     this.scene.add(this.playerRig.root);
+
+    // Compila gli shader in anticipo per evitare lo scatto alla prima apertura
+    this.precompilaScena();
+  }
+
+  precompilaScena() {
+    try {
+      const promessa = this.game.renderer?.compileAsync?.(this.scene, this.camera);
+      promessa?.catch?.(() => {});
+    } catch {
+      // il riscaldamento è solo un'ottimizzazione: non deve bloccare l'apertura
+    }
   }
 
   disposeChestModel() {
@@ -118,11 +130,19 @@ export class ChestOpener {
     this.chestModel = null;
   }
 
+  // Geometria e materiale sono condivisi da tutte le particelle di uno scoppio:
+  // si distruggono una volta sola, quando non ne resta nessuna viva.
+  rilasciaRisorseScoppio(scoppio) {
+    if (!scoppio || scoppio.rilasciato) return;
+    scoppio.rilasciato = true;
+    scoppio.geo.dispose();
+    scoppio.mat.dispose();
+  }
+
   clearParticles() {
     for (const p of this.particles) {
       this.scene.remove(p.mesh);
-      p.mesh.geometry.dispose();
-      p.mesh.material.dispose();
+      this.rilasciaRisorseScoppio(p.scoppio);
     }
     this.particles = [];
   }
@@ -132,6 +152,7 @@ export class ChestOpener {
     const count = low ? 10 : 24;
     const geo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
     const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const scoppio = { geo, mat, vive: count, rilasciato: false };
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(0, 0.5, 0);
@@ -140,6 +161,7 @@ export class ChestOpener {
       this.scene.add(mesh);
       this.particles.push({
         mesh,
+        scoppio,
         vx: Math.cos(a) * spd,
         vy: 2.2 + Math.random() * 3.8,
         vz: Math.sin(a) * spd * 0.6,
@@ -158,6 +180,11 @@ export class ChestOpener {
     const cfg = CHEST_TYPES[loot.chestType] || CHEST_TYPES.legno;
     this.chestModel = createVoxelChest(loot.chestType, 1.3);
     this.chestGroup.add(this.chestModel.root);
+    if (!this._baulePrecompilato) {
+      // Il baule è nella scena solo ora: compila anche i suoi shader
+      this._baulePrecompilato = true;
+      this.precompilaScena();
+    }
     this.chestGroup.position.set(0, 3.8, 0);
     this.chestGroup.scale.set(1, 1, 1);
     this.chestGroup.rotation.set(0, 0.25, 0);
@@ -499,8 +526,8 @@ export class ChestOpener {
       p.life -= dt;
       if (p.life <= 0) {
         this.scene.remove(p.mesh);
-        p.mesh.geometry.dispose();
-        p.mesh.material.dispose();
+        p.scoppio.vive -= 1;
+        if (p.scoppio.vive <= 0) this.rilasciaRisorseScoppio(p.scoppio);
         this.particles.splice(i, 1);
       } else {
         p.mesh.position.x += p.vx * dt;

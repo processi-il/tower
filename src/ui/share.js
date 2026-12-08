@@ -1,6 +1,7 @@
 // E1: Generazione immagine risultato su canvas + navigator.share / download fallback
 
-export async function shareRunResult({ meters, score, biomeName, skinName, isDaily = false, seed = null }) {
+// `avvisa(messaggio)` (facoltativo) dice all'utente cosa è successo quando manca la condivisione nativa
+export async function shareRunResult({ meters, score, biomeName, skinName, isDaily = false, seed = null, avvisa = null }) {
   const canvas = document.createElement('canvas');
   canvas.width = 600;
   canvas.height = 800;
@@ -73,17 +74,29 @@ export async function shareRunResult({ meters, score, biomeName, skinName, isDai
   }
 
   // Fallback: scarica PNG + copia testo
+  let scaricata = false;
+  let copiata = false;
   try {
     const url = canvas.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = url;
     a.download = `tower-climb-${meters}m.png`;
     a.click();
+    scaricata = true;
   } catch {
     // Ignora
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(`${text} ${shareUrl}`).catch(() => {});
+    try {
+      await navigator.clipboard.writeText(`${text} ${shareUrl}`);
+      copiata = true;
+    } catch {
+      // Ignora
+    }
   }
+  if (scaricata && copiata) avvisa?.('Immagine scaricata e testo copiato');
+  else if (scaricata) avvisa?.('Immagine scaricata');
+  else if (copiata) avvisa?.('Testo copiato');
+  else avvisa?.('Impossibile condividere su questo dispositivo');
   return 'downloaded';
 }

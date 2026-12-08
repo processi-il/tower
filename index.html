@@ -35,6 +35,8 @@
         <div id="loading-screen" class="loading-screen">
           <div class="loading-logo">TOWER CLIMB</div>
           <div class="loading-bar"><div id="loading-bar-fill" class="loading-bar-fill"></div></div>
+          <p id="loading-error" class="loading-error hidden" role="alert">Il tuo dispositivo non riesce ad avviare la grafica 3D.</p>
+          <button id="loading-retry-btn" class="primary-btn hidden" type="button">Riprova</button>
         </div>
 
         <!-- Ripristino contesto WebGL -->
@@ -116,7 +118,8 @@
           </div>
 
           <div id="home-tap-zone" class="home-tap-zone" role="button" tabindex="0" aria-label="Inizia partita">
-            <div id="home-best-label" class="home-best-label">MIGLIORE 0 m</div>
+            <div id="home-best-label" class="home-best-label">RECORD 0 m</div>
+            <div id="home-next-goal" class="home-next-goal"></div>
             <div id="home-tap-prompt" class="home-tap-prompt">TOCCA PER GIOCARE</div>
           </div>
 
@@ -139,6 +142,8 @@
               <span id="home-mode-label" class="mode-pill-label">Normale</span>
               <button id="mode-next-btn" class="mode-arrow-btn" aria-label="Modalità successiva"></button>
             </div>
+
+            <div id="home-mode-hint" class="mode-hint" aria-live="polite"></div>
 
             <!-- Fila dei 4 slot bauli -->
             <div id="home-chests-row" class="home-chests-row" role="group" aria-label="Slot bauli"></div>
@@ -202,13 +207,14 @@
               <div><span>Modalità</span><strong id="final-mode">Normale</strong></div>
             </div>
 
+            <button id="final-open-chest-btn" class="primary-btn chest-cta full-w hidden" type="button">APRI IL BAULE</button>
+
             <div class="gameover-actions">
               <button id="gameover-home-btn" class="round-action-btn" aria-label="Home"></button>
               <button id="retry-btn" class="primary-btn retry-main-btn">
                 <span class="btn-ico" data-ico="retry"></span>
                 <span>RIPROVA</span>
               </button>
-              <button id="final-open-chest-btn" class="mini-btn primary hidden" type="button">Apri baule</button>
               <button id="share-btn" class="round-action-btn" aria-label="Condividi"></button>
             </div>
           </div>

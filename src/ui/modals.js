@@ -5,6 +5,9 @@ import { sound } from '../game/audio.js';
 import { svuotaBufferTelemetria } from '../game/telemetria.js';
 
 const INFORMATIVA_URL = '';
+
+// Formatta un numero con i separatori italiani (es. 1.250)
+const fmt = (n) => Number(n || 0).toLocaleString('it-IT');
 import { getCoins, UPGRADE_DEFS, getUpgradeLevel, getUpgradeCost, buyUpgrade } from '../game/economy.js';
 import {
   SKINS,
@@ -32,6 +35,8 @@ import {
   getInstantOpenCost,
   startUnlockChest,
 } from '../game/chests.js';
+import * as missioni from '../game/missions.js';
+import * as bauli from '../game/chests.js';
 import { createVoxelChest } from '../game/chestModel.js';
 import { getLocalLeaderboard } from './leaderboard.js';
 import { icon } from './icons.js';
@@ -42,15 +47,46 @@ const chestThumbCache = {};
 let sharedOffscreenRenderer = null;
 let sharedThumbCtx = null;
 
+let rendererSecondarioDimensione = 0;
+
 function getSharedOffscreenRenderer() {
   if (!sharedOffscreenRenderer) {
     sharedOffscreenRenderer = new THREE.WebGLRenderer({
       alpha: true,
-      antialias: true,
+      antialias: false,
       preserveDrawingBuffer: true,
     });
+    sharedOffscreenRenderer.setPixelRatio(1);
+    rendererSecondarioDimensione = 0;
   }
   return sharedOffscreenRenderer;
+}
+
+// Imposta la dimensione solo se cambia: setSize azzera il canvas
+function impostaDimensioneRenderer(renderer, px) {
+  if (rendererSecondarioDimensione === px) return;
+  renderer.setSize(px, px, false);
+  rendererSecondarioDimensione = px;
+}
+
+let anteprimaInCorso = false;
+
+// Libera il renderer secondario (contesto WebGL incluso); verrà ricreato alla prossima apertura
+export function rilasciaRendererSecondario() {
+  if (!sharedOffscreenRenderer || anteprimaInCorso) return;
+  try {
+    sharedOffscreenRenderer.dispose();
+    sharedOffscreenRenderer.forceContextLoss();
+  } catch {
+    // ignorato: il contesto potrebbe essere già perso
+  }
+  sharedOffscreenRenderer = null;
+  rendererSecondarioDimensione = 0;
+}
+
+// Una miniatura vuota (tutta trasparente) non va messa in cache
+function miniaturaValida(url) {
+  return typeof url === 'string' && url.length > 400;
 }
 
 function getSharedThumbCtx() {
@@ -75,12 +111,12 @@ function getSkinThumb(skinId) {
   if (skinThumbCache[skinId]) return skinThumbCache[skinId];
   try {
     const renderer = getSharedOffscreenRenderer();
-    renderer.setPixelRatio(1);
-    renderer.setSize(96, 96, false);
+    impostaDimensioneRenderer(renderer, 96);
     const { scene, cam, rig } = getSharedThumbCtx();
     applySkinToRig(rig, skinId);
     renderer.render(scene, cam);
     const url = renderer.domElement.toDataURL('image/png');
+    if (!miniaturaValida(url)) return '';
     skinThumbCache[skinId] = url;
     return url;
   } catch {
@@ -92,8 +128,7 @@ export function getChestThumb(type) {
   if (chestThumbCache[type]) return chestThumbCache[type];
   try {
     const renderer = getSharedOffscreenRenderer();
-    renderer.setPixelRatio(1);
-    renderer.setSize(96, 96, false);
+    impostaDimensioneRenderer(renderer, 96);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 20);
     cam.position.set(0.65, 0.95, 1.95);
@@ -110,6 +145,7 @@ export function getChestThumb(type) {
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) obj.material.dispose();
     });
+    if (!miniaturaValida(url)) return '';
     chestThumbCache[type] = url;
     return url;
   } catch {
@@ -179,6 +215,7 @@ export class ModalManager {
     } else if (type === 'shop') {
       this.renderWardrobe('upgrades');
     } else if (type === 'missions') {
+      missioni.segnaMissioniViste?.();
       this.renderMissions();
     } else if (type === 'progress') {
       this.renderProgress(subTab || 'achievements');
@@ -194,14 +231,23 @@ export class ModalManager {
     this.activeModal = null;
     this.overlay.classList.add('hidden');
     closeDialogFocus(this.overlay);
+    rilasciaRendererSecondario();
     this.onSyncMenu?.();
   }
 
   updateCoinsHeader() {
-    if (this.coinsEl) this.coinsEl.innerHTML = `${icon('coin')} <span>${getCoins()}</span>`;
+    if (this.coinsEl) this.coinsEl.innerHTML = `${icon('coin')} <span>${fmt(getCoins())}</span>`;
+  }
+
+  // Se le monete non bastano, dice quante ne mancano (oltre al suono di errore)
+  avvisaMonete(costo) {
+    if (typeof costo !== 'number') return;
+    const mancano = costo - getCoins();
+    if (mancano > 0) this.game.onShowToast?.(`Ti mancano ${fmt(mancano)} monete`);
   }
 
   stopPreview() {
+    anteprimaInCorso = false;
     if (this.previewRaf) {
       cancelAnimationFrame(this.previewRaf);
       this.previewRaf = null;
@@ -219,6 +265,7 @@ export class ModalManager {
     canvas.height = pxSize;
 
     const renderer = getSharedOffscreenRenderer();
+    anteprimaInCorso = true;
 
     if (!this.previewScene) {
       this.previewScene = new THREE.Scene();
@@ -243,8 +290,7 @@ export class ModalManager {
       if (!isReducedMotion()) {
         this.previewRig.root.rotation.y += 0.025;
       }
-      renderer.setPixelRatio(1);
-      renderer.setSize(pxSize, pxSize, false);
+      impostaDimensioneRenderer(renderer, pxSize);
       renderer.render(this.previewScene, this.previewCamera);
       ctx2d.clearRect(0, 0, pxSize, pxSize);
       ctx2d.drawImage(renderer.domElement, 0, 0, pxSize, pxSize);
@@ -269,7 +315,7 @@ export class ModalManager {
         ? `Indossa ${selSkin.name}`
         : selChestOnly
           ? `${icon('lock')} Solo nei bauli`
-          : `Compra ${selSkin.name} per ${selSkin.cost} monete`;
+          : `Compra ${selSkin.name} per ${fmt(selSkin.cost)} monete`;
     const heroBtnDisabled = selEquipped || (!selUnlocked && selChestOnly);
 
     const heroHtml =
@@ -279,7 +325,7 @@ export class ModalManager {
         <canvas id="wardrobe-preview-canvas" width="120" height="120" class="${!selUnlocked && selChestOnly ? 'silhouette' : ''}"></canvas>
         <div class="wardrobe-hero-info">
           <strong>${!selUnlocked && selChestOnly ? '???' : selSkin.name}</strong>
-          <small>${selUnlocked ? (selEquipped ? 'Indossato ora' : 'Pronto da indossare') : selChestOnly ? selSkin.unlockText : `${selSkin.cost} ${icon('coin')}`}</small>
+          <small>${selUnlocked ? (selEquipped ? 'Indossato ora' : 'Pronto da indossare') : selChestOnly ? selSkin.unlockText : `${fmt(selSkin.cost)} ${icon('coin')}`}</small>
           <button id="hero-skin-action" class="mini-btn ${heroBtnDisabled ? '' : 'primary'}" ${heroBtnDisabled ? 'disabled' : ''}>
             ${heroBtnLabel}
           </button>
@@ -307,6 +353,9 @@ export class ModalManager {
           this.game.refreshPlayerSkin();
           this.renderWardrobe('skins');
           this.bodyEl.querySelector('#hero-skin-action')?.focus({ preventScroll: true });
+        } else {
+          sound.shopFail();
+          if (!selUnlocked) this.avvisaMonete(selSkin.cost);
         }
       });
     } else {
@@ -338,7 +387,7 @@ export class ModalManager {
             ? `<span class="skin-card-status ok">Sbloccato</span>`
             : chestOnlyLocked
               ? `<span class="skin-card-status">${icon('lock')} Baule</span>`
-              : `<span class="skin-card-status">${s.cost > 0 ? `${icon('coin')} ${s.cost}` : `${icon('lock')} Bloccato`}</span>`;
+              : `<span class="skin-card-status">${s.cost > 0 ? `${icon('coin')} ${fmt(s.cost)}` : `${icon('lock')} Bloccato`}</span>`;
         return `
           <button class="skin-card ${equipped ? 'equipped' : ''} ${selected ? 'selected' : ''}" data-id="${s.id}" type="button">
             ${
@@ -367,9 +416,9 @@ export class ModalManager {
         const equipped = col.equippedTrail === t.id;
         return `
           <div class="item-row ${equipped ? 'equipped' : ''}">
-            <div><strong>${t.name}</strong><small>${unlocked ? 'Disponibile' : `${t.cost} monete`}</small></div>
-            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${t.id}" ${equipped ? 'disabled' : ''} aria-label="${equipped ? `${t.name} indossata` : unlocked ? `Indossa ${t.name}` : `Compra ${t.name} per ${t.cost} monete`}">
-              ${equipped ? `${icon('check')} Indossato` : unlocked ? `Indossa` : `${icon('coin')} ${t.cost}`}
+            <div><strong>${t.name}</strong><small>${unlocked ? 'Disponibile' : `${fmt(t.cost)} monete`}</small></div>
+            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${t.id}" ${equipped ? 'disabled' : ''} aria-label="${equipped ? `${t.name} indossata` : unlocked ? `Indossa ${t.name}` : `Compra ${t.name} per ${fmt(t.cost)} monete`}">
+              ${equipped ? `${icon('check')} Indossato` : unlocked ? `Indossa` : `${icon('coin')} ${fmt(t.cost)}`}
             </button>
           </div>
         `;
@@ -382,6 +431,7 @@ export class ModalManager {
             this.renderWardrobe('trails');
           } else {
             sound.shopFail();
+            this.avvisaMonete(TRAILS.find((t) => t.id === btn.dataset.id)?.cost);
           }
         });
       });
@@ -392,9 +442,9 @@ export class ModalManager {
         const equipped = col.equippedLanding === l.id;
         return `
           <div class="item-row ${equipped ? 'equipped' : ''}">
-            <div><strong>${l.name}</strong><small>${unlocked ? 'Disponibile' : `${l.cost} monete`}</small></div>
-            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${l.id}" ${equipped ? 'disabled' : ''} aria-label="${equipped ? `${l.name} indossato` : unlocked ? `Indossa ${l.name}` : `Compra ${l.name} per ${l.cost} monete`}">
-              ${equipped ? `${icon('check')} Indossato` : unlocked ? `Indossa` : `${icon('coin')} ${l.cost}`}
+            <div><strong>${l.name}</strong><small>${unlocked ? 'Disponibile' : `${fmt(l.cost)} monete`}</small></div>
+            <button class="mini-btn ${equipped ? '' : 'primary'}" data-id="${l.id}" ${equipped ? 'disabled' : ''} aria-label="${equipped ? `${l.name} indossato` : unlocked ? `Indossa ${l.name}` : `Compra ${l.name} per ${fmt(l.cost)} monete`}">
+              ${equipped ? `${icon('check')} Indossato` : unlocked ? `Indossa` : `${icon('coin')} ${fmt(l.cost)}`}
             </button>
           </div>
         `;
@@ -407,6 +457,7 @@ export class ModalManager {
             this.renderWardrobe('landings');
           } else {
             sound.shopFail();
+            this.avvisaMonete(LANDINGS.find((l) => l.id === btn.dataset.id)?.cost);
           }
         });
       });
@@ -421,8 +472,8 @@ export class ModalManager {
               <strong>${u.name} (${lvl}/${u.maxLevel})</strong>
               <small>${u.desc}</small>
             </div>
-            <button class="mini-btn ${cost !== null ? 'primary' : ''}" data-id="${u.id}" ${cost === null ? 'disabled' : ''} aria-label="${cost === null ? `${u.name} al massimo` : `Compra ${u.name} per ${cost} monete`}">
-              ${cost === null ? 'MAX' : `${icon('coin')} ${cost}`}
+            <button class="mini-btn ${cost !== null ? 'primary' : ''}" data-id="${u.id}" ${cost === null ? 'disabled' : ''} aria-label="${cost === null ? `${u.name} al massimo` : `Compra ${u.name} per ${fmt(cost)} monete`}">
+              ${cost === null ? 'MAX' : `${icon('coin')} ${fmt(cost)}`}
             </button>
           </div>
         `;
@@ -435,6 +486,8 @@ export class ModalManager {
             this.renderWardrobe('upgrades');
           } else {
             sound.shopFail();
+            const def = UPGRADE_DEFS.find((u) => u.id === btn.dataset.id);
+            this.avvisaMonete(def ? getUpgradeCost(def) : null);
           }
         });
       });
@@ -451,15 +504,16 @@ export class ModalManager {
     const dc = saveManager.data.dailyChallenge;
     const chestReady = mData.chestProgress >= 3 && mData.chestClaimedDate !== today;
     const chestClaimed = mData.chestClaimedDate === today;
+    const pieni = Boolean(bauli.bauliPieni?.());
 
     this.bodyEl.innerHTML = `
       <div class="chest-banner">
         <div>
-          <strong>${icon('gift')} Baule Giornaliero (${mData.chestProgress}/3)</strong>
-          <small>Serie ${mData.streak > 0 ? ((mData.streak - 1) % 7) + 1 : 0}/7 gg (${mData.streak || 0} tot.) • Nuove tra ${getTimeUntilMidnightText()}</small>
+          <strong>${icon('gift')} Baule giornaliero (${mData.chestProgress}/3 missioni)</strong>
+          <small>Serie: ${mData.streak > 0 ? ((mData.streak - 1) % 7) + 1 : 0} giorni su 7 (${mData.streak || 0} in totale) • Nuove missioni tra ${getTimeUntilMidnightText()}</small>
         </div>
         <button id="claim-chest-btn" class="mini-btn ${chestReady ? 'primary' : ''}" ${chestReady ? '' : 'disabled'}>
-          ${chestClaimed ? 'Aperto' : chestReady ? 'Ritira Baule' : `${mData.chestProgress}/3`}
+          ${chestClaimed ? 'Ritirato' : chestReady ? (pieni ? 'Libera uno slot' : 'Ritira baule') : `${mData.chestProgress}/3`}
         </button>
       </div>
       <div class="item-list" style="margin-bottom:10px;">
@@ -471,7 +525,7 @@ export class ModalManager {
               <div class="item-row ${m.claimed ? 'equipped' : ''}">
                 <div style="flex:1">
                   <strong>${m.title}</strong>
-                  <small>${m.progress}/${m.target} • +${m.reward} monete</small>
+                  <small>${m.progress}/${m.target} • +${fmt(m.reward)} monete</small>
                   <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
                 </div>
                 <button class="mini-btn ${ready ? 'primary' : ''} claim-mission-btn" data-id="${m.id}" ${ready ? '' : 'disabled'}>
@@ -484,15 +538,24 @@ export class ModalManager {
       </div>
       <div class="daily-card">
         <div>
-          <strong>Sfida del Giorno</strong>
-          <small>${dc.officialPlayed ? 'Tentativo ufficiale usato • ' : ''}Oggi: ${dc.bestMetersToday} m • Ieri: ${dc.bestMetersYesterday} m</small>
+          <strong>Sfida del giorno</strong>
+          <small>${dc.officialPlayed ? 'Tentativo ufficiale già usato: ora ti alleni • ' : 'Il primo tentativo è quello ufficiale • '}Oggi: ${dc.bestMetersToday} m • Ieri: ${dc.bestMetersYesterday} m</small>
         </div>
         <button id="play-daily-btn" class="mini-btn primary">${dc.officialPlayed ? 'Allenamento' : 'GIOCA'}</button>
       </div>
     `;
 
     this.bodyEl.querySelector('#claim-chest-btn')?.addEventListener('click', () => {
+      if (bauli.bauliPieni?.()) {
+        sound.shopFail();
+        this.game.onShowToast?.('Gli slot dei bauli sono pieni: aprine uno e poi ritira');
+        return;
+      }
       const res = claimDailyChest();
+      if (!res) {
+        sound.shopFail();
+        return;
+      }
       if (res) {
         sound.dailyReward();
         this.game.vibrate?.(20);
@@ -576,9 +639,9 @@ export class ModalManager {
         <div class="item-row"><span>Combo massima</span><strong>×${Math.max(1, st.maxCombo)}</strong></div>
         <div class="item-row"><span>Atterraggi perfetti</span><strong>${perfPct}%</strong></div>
         <div class="item-row"><span>Biomi visitati</span><strong>${(st.visitedBiomes || []).length}</strong></div>
-        <div class="item-row"><span>Bauli aperti (Legno / Arg / Oro / Cris)</span><strong>${saveManager.data.chests?.opened?.legno || 0} / ${saveManager.data.chests?.opened?.argento || 0} / ${saveManager.data.chests?.opened?.oro || 0} / ${saveManager.data.chests?.opened?.cristallo || 0}</strong></div>
+        <div class="item-row"><span>Bauli aperti (Legno / Argento / Oro / Cristallo)</span><strong>${saveManager.data.chests?.opened?.legno || 0} / ${saveManager.data.chests?.opened?.argento || 0} / ${saveManager.data.chests?.opened?.oro || 0} / ${saveManager.data.chests?.opened?.cristallo || 0}</strong></div>
         <div class="item-row"><span>Oggetti trovati nei bauli</span><strong>${st.chestsItemsFound || 0}</strong></div>
-        <div class="item-row"><span>Monete dai bauli</span><strong>${st.chestsCoinsEarned || 0}</strong></div>
+        <div class="item-row"><span>Monete dai bauli</span><strong>${fmt(st.chestsCoinsEarned)}</strong></div>
       `;
     } else if (tab === 'leaderboard') {
       const modeKey = this.game.getActiveBestKey();
@@ -598,7 +661,25 @@ export class ModalManager {
     }
   }
 
+  // Ridisegna le Impostazioni conservando il focus e la posizione di scorrimento
   renderSettings() {
+    const attivo = document.activeElement;
+    let focus = null;
+    if (attivo && this.bodyEl.contains(attivo)) {
+      const gruppo = attivo.closest('.seg-group');
+      focus = attivo.id
+        ? { selettore: `#${attivo.id}` }
+        : gruppo?.id && attivo.dataset?.val !== undefined
+          ? { selettore: `#${gruppo.id} .seg-btn[data-val="${attivo.dataset.val}"]` }
+          : null;
+    }
+    const scorrimento = this.bodyEl.scrollTop;
+    this.disegnaImpostazioni();
+    this.bodyEl.scrollTop = scorrimento;
+    if (focus) this.bodyEl.querySelector(focus.selettore)?.focus({ preventScroll: true });
+  }
+
+  disegnaImpostazioni() {
     this.stopPreview();
     this.titleEl.textContent = 'IMPOSTAZIONI';
     this.updateCoinsHeader();
@@ -727,7 +808,7 @@ export class ModalManager {
       </div>
       <div class="settings-row">
         <span>Tower Climb — Three.js</span>
-        <small style="color:var(--text-muted)">v1.0.0</small>
+        <small style="color:var(--text-muted)">Versione ${typeof __VERSIONE__ !== 'undefined' ? __VERSIONE__ : '—'}</small>
       </div>
     `;
 
@@ -913,7 +994,7 @@ export class ModalManager {
               : `<button class="mini-btn full-w" disabled>In sblocco con i metri…</button>`
           }
           <button id="chest-instant-btn" class="mini-btn full-w" type="button" ${getCoins() < instantCost ? 'disabled' : ''}>
-            Apri ora — ${instantCost} ${icon('coin')}
+            Apri ora — ${fmt(instantCost)} ${icon('coin')}
           </button>
         `
         }

@@ -1,17 +1,18 @@
 import { Game } from './game/Game.js';
 import { sound } from './game/audio.js';
 import { saveManager } from './game/save.js';
-import { getCoins } from './game/economy.js';
+import { getCoins, UPGRADE_DEFS, getUpgradeCost } from './game/economy.js';
 import { ensureDailyState, hasUnclaimedMissions, getTodayKey, dateToSeed } from './game/missions.js';
+import * as missioni from './game/missions.js';
 import {
   CHEST_TYPES,
   RARITY_META,
   ensureChestState,
   isChestReady,
-  hasAnyReadyChest,
   openChestSlot,
+  HEIGHT_MILESTONES,
 } from './game/chests.js';
-import { SKINS } from './game/skins.js';
+import { SKINS, TRAILS, LANDINGS } from './game/skins.js';
 import { BIOMES } from './game/biomes.js';
 import { TutorialOverlay } from './ui/tutorial.js';
 import { icon } from './ui/icons.js';
@@ -69,6 +70,8 @@ const ui = {
   modePrevBtn: document.getElementById('mode-prev-btn'),
   modeNextBtn: document.getElementById('mode-next-btn'),
   homeModeLabel: document.getElementById('home-mode-label'),
+  homeModeHint: document.getElementById('home-mode-hint'),
+  homeNextGoal: document.getElementById('home-next-goal'),
   homeChestsRow: document.getElementById('home-chests-row'),
   startBtn: document.getElementById('start-btn'),
   navWardrobeBtn: document.getElementById('nav-wardrobe-btn'),
@@ -159,9 +162,80 @@ sound.setUiEnabled(saveManager.data.settings.uiSfxEnabled !== false);
 sound.setMuted(saveManager.data.settings.muted);
 syncMuteUI();
 
+// Formatta un numero con i separatori italiani (es. 1.250)
+const fmt = (n) => Number(n || 0).toLocaleString('it-IT');
+
+let game = null;
+
+// Coda degli avvisi: un messaggio alla volta, stessa durata, massimo 4 in attesa
+const MAX_TOAST_IN_CODA = 4;
+const DURATA_TOAST_MS = 2800;
+const codaToast = [];
+let toastAttivo = false;
+
+function mostraProssimoToast() {
+  const msg = codaToast.shift();
+  if (msg === undefined || !ui.toastBanner) {
+    toastAttivo = false;
+    return;
+  }
+  toastAttivo = true;
+  ui.toastBanner.textContent = msg;
+  ui.toastBanner.classList.remove('hidden');
+  setTimeout(() => {
+    ui.toastBanner.classList.add('hidden');
+    // piccola pausa per far percepire il cambio di messaggio
+    setTimeout(mostraProssimoToast, 150);
+  }, DURATA_TOAST_MS);
+}
+
+function showToast(msg) {
+  if (
+    game &&
+    varianti.avvisiCompatti &&
+    (game.state === 'playing' || game.state === 'countdown' || game.state === 'dying')
+  ) {
+    game.accodaAvviso('Avviso', msg, 1, 'avviso');
+    return;
+  }
+  if (!ui.toastBanner) return;
+  if (codaToast.includes(msg) || codaToast.length >= MAX_TOAST_IN_CODA) return;
+  codaToast.push(msg);
+  if (!toastAttivo) mostraProssimoToast();
+}
+
+// Carica un modulo con import(): se fallisce (offline o dopo un aggiornamento) avvisa l'utente
+async function caricaModulo(fn, { silenzioso = false } = {}) {
+  try {
+    return await fn();
+  } catch {
+    if (!silenzioso) showToast('Contenuto non disponibile, controlla la connessione');
+    return null;
+  }
+}
+
+let salvataggioFallitoMostrato = false;
+window.addEventListener('tower:salvataggio-fallito', () => {
+  if (salvataggioFallitoMostrato) return;
+  salvataggioFallitoMostrato = true;
+  showToast('Impossibile salvare i progressi: memoria del browser piena');
+});
+
 ensureDailyState();
-const game = new Game(canvas, ui);
-game.setGraphicsQuality(saveManager.data.settings.graphicsQuality, false);
+try {
+  game = new Game(canvas, ui);
+  game.setGraphicsQuality(saveManager.data.settings.graphicsQuality, false);
+} catch (err) {
+  console.error(err);
+  ui.loadingScreen?.querySelector('.loading-bar')?.classList.add('hidden');
+  document.getElementById('loading-error')?.classList.remove('hidden');
+  const retry = document.getElementById('loading-retry-btn');
+  retry?.classList.remove('hidden');
+  retry?.addEventListener('click', () => window.location.reload());
+  throw err;
+}
+// Partita interrotta dalla chiusura della pagina (se disponibile): avviso mostrato a fine caricamento
+const partitaRecuperata = game.recuperaPartitaSospesa?.() || null;
 game.onManualQualityChange = () => {
   pendingQualityApply = null;
   pendingQualityNotice = null;
@@ -179,28 +253,22 @@ if (tapPromptEl && !isTouchDevice) {
 
 const tutorial = new TutorialOverlay(ui.tutorialOverlay);
 
-let toastTimer = null;
-function showToast(msg) {
-  if (
-    varianti.avvisiCompatti &&
-    (game.state === 'playing' || game.state === 'countdown' || game.state === 'dying')
-  ) {
-    game.accodaAvviso('Avviso', msg, 1, 'avviso');
-    return;
-  }
-  if (!ui.toastBanner) return;
-  ui.toastBanner.textContent = msg;
-  ui.toastBanner.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ui.toastBanner.classList.add('hidden'), 3200);
-}
-
 const GAME_MODES = [
-  { id: 'standard', label: 'Normale' },
-  { id: 'suddendeath', label: '1 Vita ×2' },
-  { id: 'zen', label: 'Zen' },
+  { id: 'standard', label: 'Normale', hint: '' },
+  { id: 'suddendeath', label: '1 Vita ×2', hint: 'Una sola vita, punteggio doppio' },
+  { id: 'zen', label: 'Zen', hint: 'Vite infinite, senza lava; non conta per le missioni' },
 ];
-let modeIndex = 0;
+const CHIAVE_MODALITA = 'tower_modalita_v1';
+function leggiModalitaSalvata() {
+  try {
+    const id = localStorage.getItem(CHIAVE_MODALITA);
+    const idx = GAME_MODES.findIndex((m) => m.id === id);
+    return idx >= 0 ? idx : 0;
+  } catch {
+    return 0;
+  }
+}
+let modeIndex = leggiModalitaSalvata();
 let selectedGameMode = 'standard';
 let lastRunSummary = null;
 let welcomeShownThisSession = false;
@@ -211,14 +279,20 @@ function syncModePill() {
   selectedGameMode = m.id;
   game.gameMode = m.id;
   if (ui.homeModeLabel) ui.homeModeLabel.textContent = m.label;
+  if (ui.homeModeHint && ui.homeModeHint.textContent !== m.hint) ui.homeModeHint.textContent = m.hint;
   if (ui.homeBestLabel) {
-    ui.homeBestLabel.textContent = `MIGLIORE ${game.getBestMeters()} m`;
+    ui.homeBestLabel.textContent = `RECORD ${fmt(game.getBestMeters())} m`;
   }
   game.updateRecordLine();
 }
 
 function cycleGameMode(dir) {
   modeIndex = (modeIndex + dir + GAME_MODES.length) % GAME_MODES.length;
+  try {
+    localStorage.setItem(CHIAVE_MODALITA, GAME_MODES[modeIndex].id);
+  } catch {
+    // memoria piena o non disponibile: la scelta vale solo per questa sessione
+  }
   syncModePill();
   game.vibrate?.(10);
 }
@@ -240,6 +314,16 @@ ui.homeModePill?.addEventListener('pointerup', (e) => {
 });
 
 let cachedGetChestThumb = null;
+let miniatureBauliTentate = false;
+
+// Cosa serve per riempire uno slot vuoto: metro della prossima soglia, se c'è
+function suggerimentoSlotVuoto() {
+  const ch = ensureChestState();
+  const presi = ch.milestonesClaimed?.normal || [];
+  const prossima = HEIGHT_MILESTONES.find((m) => !presi.includes(m.meters));
+  return prossima ? `Sali a ${prossima.meters} m` : 'Sali per trovarne';
+}
+
 function renderHomeChests() {
   const row = ui.homeChestsRow;
   if (!row) return;
@@ -247,7 +331,8 @@ function renderHomeChests() {
   row.innerHTML = ch.slots
     .map((slot, idx) => {
       if (!slot) {
-        return `<div class="chest-slot empty" role="img" aria-label="Slot vuoto"><span>+</span></div>`;
+        const hint = suggerimentoSlotVuoto();
+        return `<div class="chest-slot empty" role="img" aria-label="Slot vuoto: ${hint}"><span>Libero</span><small>${hint}</small></div>`;
       }
       const cfg = CHEST_TYPES[slot.type] || CHEST_TYPES.legno;
       const rar = RARITY_META[cfg.rarity] || RARITY_META.comune;
@@ -260,8 +345,8 @@ function renderHomeChests() {
       const statusHtml = ready
         ? `<span class="chest-slot-ready">APRI!</span>`
         : slot.unlocking
-          ? `<div class="chest-slot-bar"><div style="width:${pct}%;background:${rar.color}"></div></div><small>${slot.unlockedMeters}/${cfg.meters}m</small>`
-          : `<small>${icon('lock')} ${cfg.meters}m</small>`;
+          ? `<div class="chest-slot-bar"><div style="width:${pct}%;background:${rar.color}"></div></div><small>${fmt(slot.unlockedMeters)}/${fmt(cfg.meters)} m</small>`
+          : `<small>${icon('lock')} ${fmt(cfg.meters)} m</small>`;
       return `
         <button class="chest-slot ${ready ? 'ready' : ''} ${slot.unlocking ? 'unlocking' : ''}" data-slot="${idx}" style="border-color:${rar.color}55" type="button">
           ${media}
@@ -289,25 +374,88 @@ function renderHomeChests() {
     });
   });
 
-  if (!cachedGetChestThumb && ch.slots.some(Boolean)) {
-    import('./ui/modals.js').then(({ getChestThumb }) => {
-      cachedGetChestThumb = getChestThumb;
+  if (!cachedGetChestThumb && !miniatureBauliTentate && ch.slots.some(Boolean)) {
+    miniatureBauliTentate = true;
+    caricaModulo(() => import('./ui/modals.js'), { silenzioso: true }).then((mod) => {
+      if (!mod) return;
+      cachedGetChestThumb = mod.getChestThumb;
       renderHomeChests();
+      // Le miniature sono in cache: il renderer secondario non serve più
+      mod.rilasciaRendererSecondario?.();
     });
+  }
+}
+
+// Riga "prossimo obiettivo": baule in sblocco, poi missione più vicina, poi oggetto più economico
+function calcolaProssimoObiettivo() {
+  const ch = ensureChestState();
+  const pronto = ch.slots.find((sl) => sl && isChestReady(sl));
+  if (pronto) {
+    const cfg = CHEST_TYPES[pronto.type] || CHEST_TYPES.legno;
+    return `Baule ${cfg.shortName} pronto: aprilo!`;
+  }
+  const insblocco = ch.slots.find((sl) => sl && sl.unlocking);
+  if (insblocco) {
+    const cfg = CHEST_TYPES[insblocco.type] || CHEST_TYPES.legno;
+    return `Baule ${cfg.shortName}: ${fmt(insblocco.unlockedMeters)}/${fmt(cfg.meters)} m`;
+  }
+  const missioniAperte = (saveManager.data.missions?.items || []).filter(
+    (m) => !m.claimed && m.progress < m.target
+  );
+  if (missioniAperte.length > 0) {
+    const m = missioniAperte.reduce((a, b) => (b.progress / b.target > a.progress / a.target ? b : a));
+    return `Missione: ${m.title} (${fmt(m.progress)}/${fmt(m.target)})`;
+  }
+  const col = saveManager.data.collection;
+  const candidati = [];
+  for (const sk of SKINS) {
+    if (sk.cost > 0 && sk.source !== 'baule' && !col.unlockedSkins.includes(sk.id)) {
+      candidati.push({ nome: sk.name, costo: sk.cost });
+    }
+  }
+  for (const t of TRAILS) {
+    if (t.cost > 0 && !col.unlockedTrails.includes(t.id)) candidati.push({ nome: t.name, costo: t.cost });
+  }
+  for (const l of LANDINGS) {
+    if (l.cost > 0 && !col.unlockedLandings.includes(l.id)) candidati.push({ nome: l.name, costo: l.cost });
+  }
+  for (const u of UPGRADE_DEFS) {
+    const c = getUpgradeCost(u);
+    if (c !== null && c !== undefined) candidati.push({ nome: u.name, costo: c });
+  }
+  if (candidati.length === 0) return '';
+  const piuEconomico = candidati.reduce((a, b) => (b.costo < a.costo ? b : a));
+  const monete = getCoins();
+  return monete >= piuEconomico.costo
+    ? `Puoi comprare ${piuEconomico.nome}`
+    : `Ti mancano ${fmt(piuEconomico.costo - monete)} monete per ${piuEconomico.nome}`;
+}
+
+// Mostra gli avvisi di ritiro automatico e di recupero partita (una sola volta ciascuno)
+function mostraAvvisiDiAvvio() {
+  const ritiro = missioni.prendiRitiroAutomatico?.();
+  if (ritiro) {
+    if (ritiro.monete > 0) showToast(`Premi di ieri ritirati: +${fmt(ritiro.monete)} monete`);
+    if (ritiro.baule) showToast('Baule giornaliero aggiunto');
   }
 }
 
 function syncMenuUI() {
   if (ui.menuCoinsPill) {
-    ui.menuCoinsPill.innerHTML = `${icon('coin')} <span>${getCoins()}</span>`;
+    ui.menuCoinsPill.innerHTML = `${icon('coin')} <span>${fmt(getCoins())}</span>`;
   }
   const unclaimed = hasUnclaimedMissions();
-  const readyChest = hasAnyReadyChest();
   if (ui.missionsDot) {
-    ui.missionsDot.classList.toggle('hidden', !(unclaimed || readyChest));
+    // Solo missioni: il baule pronto ha già il suo indicatore nello slot
+    const nuove = Boolean(missioni.ciSonoMissioniNuove?.());
+    ui.missionsDot.classList.toggle('hidden', !(unclaimed || nuove));
   }
   if (ui.homeBestLabel) {
-    ui.homeBestLabel.textContent = `MIGLIORE ${game.getBestMeters()} m`;
+    ui.homeBestLabel.textContent = `RECORD ${fmt(game.getBestMeters())} m`;
+  }
+  if (ui.homeNextGoal) {
+    const obiettivo = calcolaProssimoObiettivo();
+    if (ui.homeNextGoal.textContent !== obiettivo) ui.homeNextGoal.textContent = obiettivo;
   }
   renderHomeChests();
 
@@ -334,27 +482,40 @@ syncModePill();
 syncMenuUI();
 
 let chestOpenerInstance = null;
+let bonusCristalloDaAvvisare = false;
 async function openChestFlow(slotIndex, useCoins = false) {
+  // Prima si carica il modulo, poi si consuma il baule: se il caricamento fallisce non si perde nulla
+  let ChestOpenerClasse = null;
+  if (!chestOpenerInstance) {
+    const mod = await caricaModulo(() => import('./ui/chestOpener.js'));
+    if (!mod) return;
+    ChestOpenerClasse = mod.ChestOpener;
+  }
   const loot = openChestSlot(slotIndex, useCoins);
   if (!loot) return;
   traccia('baule_aperto', { tipo: loot.chestType });
   if (!chestOpenerInstance) {
-    const { ChestOpener } = await import('./ui/chestOpener.js');
-    chestOpenerInstance = new ChestOpener(game, () => {
+    chestOpenerInstance = new ChestOpenerClasse(game, () => {
       syncMenuUI();
       if (ui.finalOpenChestBtn && !ui.gameoverOverlay?.classList.contains('hidden')) {
         ui.finalOpenChestBtn.classList.add('hidden');
       }
+      if (bonusCristalloDaAvvisare) {
+        bonusCristalloDaAvvisare = false;
+        showToast('Baule Cristallo in regalo!');
+      }
     });
   }
+  if (loot.bonusChest) bonusCristalloDaAvvisare = true;
   chestOpenerInstance.open(loot);
 }
 
 let modalsInstance = null;
 async function openModal(tab, subTab = null) {
   if (!modalsInstance) {
-    const { ModalManager } = await import('./ui/modals.js');
-    modalsInstance = new ModalManager(
+    const mod = await caricaModulo(() => import('./ui/modals.js'));
+    if (!mod) return;
+    modalsInstance = new mod.ModalManager(
       game,
       () => {
         const today = getTodayKey(0);
@@ -464,7 +625,9 @@ ui.gameoverDetailsToggle?.addEventListener('click', () => {
 
 ui.shareBtn?.addEventListener('click', async () => {
   if (!lastRunSummary) return;
-  const { shareRunResult } = await import('./ui/share.js');
+  const mod = await caricaModulo(() => import('./ui/share.js'));
+  if (!mod) return;
+  const { shareRunResult } = mod;
   const biome = BIOMES.find((b) => b.id === lastRunSummary.biomeId)?.name || 'Torre';
   const skin = SKINS.find((s) => s.id === saveManager.data.collection.equippedSkin)?.name || 'Scalatore';
   const esito = await shareRunResult({
@@ -474,6 +637,7 @@ ui.shareBtn?.addEventListener('click', async () => {
     skinName: skin,
     isDaily: lastRunSummary.gameMode === 'daily',
     seed: lastRunSummary.gameMode === 'daily' ? dateToSeed('daily_' + getTodayKey(0)) : null,
+    avvisa: showToast,
   });
   if (esito) traccia('condivisione', { esito });
 });
@@ -577,6 +741,7 @@ ui.a2hsDismissBtn?.addEventListener('click', () => {
 game.onReturnHome = () => {
   syncMenuUI();
   syncModePill();
+  mostraAvvisiDiAvvio();
   if (!missionsHighlightedOnce && saveManager.data.stats.gamesPlayed >= 1) {
     missionsHighlightedOnce = true;
     ui.navMissionsBtn?.classList.add('highlight');
@@ -595,11 +760,38 @@ game.onTowerChestCollected = (_type, shortName) => {
   showToast(`Baule ${shortName} trovato!`, 1500);
 };
 
+// Accoda tutti gli avvisi di bauli, traguardi e missioni ottenuti (anche per le partite abbandonate)
+function mostraAvvisiFinePartita(summary) {
+  for (const premio of summary.awardedChests || []) {
+    if (premio.status === 'converted') {
+      showToast(`Slot pieni: baule convertito in ${fmt(premio.coins)} monete`);
+    } else {
+      showToast(`${premio.name} ottenuto!`);
+    }
+  }
+  const { completedMissions, unlockedAchievements } = summary.progressRes || {};
+  for (const a of unlockedAchievements || []) {
+    showToast(a.chestRes ? `Traguardo ${a.title}: Baule d'Oro!` : `Traguardo ${a.title} (+${fmt(a.reward)})`);
+  }
+  for (const m of completedMissions || []) {
+    showToast(`Missione completata: ${m.title}`);
+  }
+}
+
+// La riduzione automatica della qualità vale solo per la sessione: non sovrascrive la scelta salvata
+function applicaQualitaSoloSessione(q) {
+  const impostazioni = saveManager.data.settings;
+  const salvata = impostazioni.graphicsQuality;
+  game.setGraphicsQuality(q, false);
+  impostazioni.graphicsQuality = salvata;
+  saveManager.save();
+}
+
 game.onRunFinished = (summary) => {
   lastRunSummary = summary;
   if (!summary.isDebugRun && (summary.gameSpeed || 1) >= 1) {
-    import('./ui/leaderboard.js').then(({ recordLocalLeaderboardEntry }) => {
-      recordLocalLeaderboardEntry({
+    caricaModulo(() => import('./ui/leaderboard.js'), { silenzioso: true }).then((mod) => {
+      mod?.recordLocalLeaderboardEntry({
         mode: summary.mode,
         meters: summary.meters,
         score: summary.score,
@@ -620,11 +812,19 @@ game.onRunFinished = (summary) => {
   }
 
   if (pendingQualityApply) {
-    game.setGraphicsQuality(pendingQualityApply, false);
+    applicaQualitaSoloSessione(pendingQualityApply);
     pendingQualityApply = null;
   }
 
-  if (summary.abandoned) return;
+  mostraAvvisiFinePartita(summary);
+
+  if (summary.abandoned) {
+    downgradedThisRun = false;
+    lowFpsTimer = 0;
+    highFpsTimer = 0;
+    syncMenuUI();
+    return;
+  }
 
   // Progresso baule in sblocco a fine partita
   if (ui.finalChestBox) {
@@ -652,21 +852,7 @@ game.onRunFinished = (summary) => {
     }
   }
 
-  const awarded = summary.awardedChests || [];
-  const { completedMissions, unlockedAchievements } = summary.progressRes || {};
-  if (awarded.length > 0) {
-    const first = awarded[0];
-    if (first.status === 'converted') {
-      showToast(`Slot pieni: baule convertito in ${first.coins} monete`);
-    } else {
-      showToast(`${first.name} ottenuto!`);
-    }
-  } else if (unlockedAchievements && unlockedAchievements.length > 0) {
-    const a = unlockedAchievements[0];
-    showToast(a.chestRes ? `Traguardo ${a.title}: Baule d'Oro!` : `Traguardo ${a.title} (+${a.reward})`);
-  } else if (completedMissions && completedMissions.length > 0) {
-    showToast(`Missione completata: ${completedMissions[0].title}`);
-  } else if (pendingQualityNotice) {
+  if (pendingQualityNotice) {
     showToast(pendingQualityNotice);
     pendingQualityNotice = null;
   } else if (pendingQualityUpgrade) {
@@ -745,7 +931,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if (ui.loadingBarFill) ui.loadingBarFill.style.width = '55%';
-await game.precompileShaders();
+try {
+  await game.precompileShaders();
+} catch (err) {
+  // Il riscaldamento degli shader è solo un'ottimizzazione: si prosegue comunque
+  console.warn('Riscaldamento shader non riuscito', err);
+}
 if (ui.loadingBarFill) ui.loadingBarFill.style.width = '100%';
 setTimeout(() => {
   ui.loadingScreen?.classList.add('hidden');
@@ -754,7 +945,24 @@ setTimeout(() => {
   } else {
     ui.homeScreen?.classList.remove('hidden');
   }
+  mostraAvvisiDiAvvio();
+  if (partitaRecuperata) showToast(`Partita recuperata: ${fmt(partitaRecuperata.meters)} m`);
+  precaricaModuli();
 }, 200);
+
+// Precarica i moduli caricati a richiesta, così il service worker li mette in cache per l'uso offline
+function precaricaModuli() {
+  const avvia = () => {
+    caricaModulo(() => import('./ui/modals.js'), { silenzioso: true });
+    caricaModulo(() => import('./ui/chestOpener.js'), { silenzioso: true });
+    caricaModulo(() => import('./ui/share.js'), { silenzioso: true });
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(avvia, { timeout: 5000 });
+  } else {
+    setTimeout(avvia, 2500);
+  }
+}
 
 // Debug panel (?debug=1) + contatore pubblico leggero (?fps=1) + monitor qualità automatica + tutorial tick
 let debugPanel = null;
@@ -801,6 +1009,21 @@ if (new URLSearchParams(window.location.search).get('fps') === '1') {
   };
 }
 
+// Tempi di frame dell'ultimo secondo, per riconoscere un telefono limitato a 30 FPS (risparmio energetico)
+const tempiFrame = new Float32Array(256);
+let tempiFrameN = 0;
+let ultimoFrameMs = 0;
+
+// true se il tempo di frame mediano è stabile vicino a 33 ms
+function limitatoA30Fps() {
+  if (tempiFrameN < 20) return false;
+  const vista = tempiFrame.subarray(0, tempiFrameN);
+  vista.sort();
+  const mediana = vista[tempiFrameN >> 1];
+  const dispersione = vista[Math.floor(tempiFrameN * 0.9)] - vista[Math.floor(tempiFrameN * 0.1)];
+  return mediana >= 29 && mediana <= 37 && dispersione <= 8;
+}
+
 let lowFpsTimer = 0;
 let highFpsTimer = 0;
 let fpsFrames = 0;
@@ -816,6 +1039,8 @@ const tutorialTickState = {
   landings: 0,
   vy: 0,
   nearCorner: false,
+  calcioPossibile: false,
+  calci: 0,
 };
 
 game.onFrameTick = (now, dt) => {
@@ -828,6 +1053,8 @@ game.onFrameTick = (now, dt) => {
     tutorialTickState.landings = game.totalLandings;
     tutorialTickState.vy = game.player.vy;
     tutorialTickState.nearCorner = game.isNearCorner(game.player.s);
+    tutorialTickState.calcioPossibile = game.calcioSpigoloPossibile?.() ?? false;
+    tutorialTickState.calci = game.cornerKicksCount ?? 0;
     tutorial.update(dt, tutorialTickState);
     game.tutorialActive = tutorial.active;
 
@@ -837,17 +1064,25 @@ game.onFrameTick = (now, dt) => {
       fpsClock = now;
       lowFpsTimer = 0;
       highFpsTimer = 0;
+      tempiFrameN = 0;
+      ultimoFrameMs = 0;
       return;
     }
 
     fpsFrames += 1;
+    if (ultimoFrameMs > 0 && tempiFrameN < tempiFrame.length) {
+      tempiFrame[tempiFrameN++] = now - ultimoFrameMs;
+    }
+    ultimoFrameMs = now;
     if (now - fpsClock >= 1000) {
       const fps = (fpsFrames * 1000) / (now - fpsClock);
       fpsFrames = 0;
       fpsClock = now;
-      const q = saveManager.data.settings.graphicsQuality;
+      const q = game.graphicsQuality;
+      const limitato30 = limitatoA30Fps();
+      tempiFrameN = 0;
 
-      if (fps < 50 && !downgradedThisRun && q !== 'low') {
+      if (fps < 50 && !limitato30 && !downgradedThisRun && q !== 'low') {
         lowFpsTimer += 1;
         highFpsTimer = 0;
         if (lowFpsTimer >= 4) {
@@ -880,6 +1115,8 @@ game.onFrameTick = (now, dt) => {
     fpsClock = now;
     lowFpsTimer = 0;
     highFpsTimer = 0;
+    tempiFrameN = 0;
+    ultimoFrameMs = 0;
   }
 };
 
@@ -887,7 +1124,8 @@ game.onFrameTick = (now, dt) => {
 if ('serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      // La versione cambia a ogni build: il browser reinstalla il SW e svuota le cache vecchie
+      navigator.serviceWorker.register(`./sw.js?v=${__VERSIONE__}-${__BUILD__}`).catch(() => {});
     });
   } else {
     navigator.serviceWorker.getRegistrations().then((regs) => {
