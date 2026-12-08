@@ -7,6 +7,7 @@ import { descriviVarianti } from './varianti.js';
 const MAX_BUFFER = 200;
 const INTERVALLO_INVIO_MS = 10000;
 const MAX_CORPO_BYTES = 58000; // Limite keepalive browser: 64 KB
+const IN_SVILUPPO = Boolean(import.meta.env?.DEV);
 
 const inizioSessioneMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 const storico = [];
@@ -120,16 +121,16 @@ function inviaLotto(url, chiave, righe) {
   }
 }
 
-export function svuota() {
+export function svuota(forza = false) {
   if (!telemetriaAttiva() || codaInvio.length === 0) return;
-  const url = import.meta.env.VITE_TELEMETRIA_URL;
+  const url = import.meta.env?.VITE_TELEMETRIA_URL;
   if (!url) return;
 
   const ora = Date.now();
-  if (ora - ultimoInvioMs < INTERVALLO_INVIO_MS) return;
+  if (!forza && ora - ultimoInvioMs < INTERVALLO_INVIO_MS) return;
   ultimoInvioMs = ora;
 
-  const chiave = import.meta.env.VITE_TELEMETRIA_CHIAVE || '';
+  const chiave = import.meta.env?.VITE_TELEMETRIA_CHIAVE || '';
   const righe = [];
   let pesoStimato = 2; // "[]"
 
@@ -168,6 +169,15 @@ export function ultimiEventi() {
   return storico.slice();
 }
 
-if (import.meta.env.DEV && typeof window !== 'undefined') {
+if (IN_SVILUPPO && typeof window !== 'undefined') {
   window.__TOWER_TELEMETRIA__ = ultimiEventi;
+}
+
+// Invio alla chiusura/nascondimento della pagina, ignorando il limite di 10 s (registrato una sola volta)
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.__TOWER_TELEMETRIA_CHIUSURA__) {
+  window.__TOWER_TELEMETRIA_CHIUSURA__ = true;
+  window.addEventListener('pagehide', () => svuota(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') svuota(true);
+  });
 }
