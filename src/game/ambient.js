@@ -132,6 +132,9 @@ export class AmbientManager {
         `,
       })
     );
+    // Cupola centrata sulla camera (non sull'asse della torre): resta dentro il far plane e dietro a tutto
+    this.skyDome.renderOrder = -1000;
+    this.skyDome.frustumCulled = false;
     this.scene.add(this.skyDome);
 
     // E3: Città sullo sfondo a 2 strati con parallasse (2 draw call)
@@ -328,8 +331,8 @@ export class AmbientManager {
     });
   }
 
-  update(dt, time, cameraY, currentBiomeId, windDir = 0) {
-    this.skyDome.position.y = cameraY;
+  update(dt, time, cameraY, currentBiomeId, windDir = 0, cameraX = 0, cameraZ = 0) {
+    this.skyDome.position.set(cameraX, cameraY, cameraZ);
 
     const showCity = this.quality !== 'low' && cameraY < 160;
     this.cityNear.visible = showCity;
