@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getPerimeterTransform, getPerimeterTransformInto, shortestSDiff, wrapS } from './towerMath.js';
 import { getUpgradeLevel } from './economy.js';
+import { saveManager } from './save.js';
 import { createVoxelChest } from './chestModel.js';
 import { createRadialGlowTexture, configurePixelTexture } from './pixelTextures.js';
 
@@ -24,6 +25,23 @@ export const POWERUP_INFO = {
 };
 
 const COIN_POOL_SIZE = 72;
+// Ricompense legate al rischio: più monete sulle piattaforme rischiose, colonna sui rimbalzi
+const TIPI_RISCHIOSI = new Set(['moving', 'blink', 'fragile_awning']);
+const TIPI_CON_RICOMPENSA = new Set(['moving', 'blink', 'fragile_awning', 'awning', 'fan']);
+
+// Vero se il punto (s, y) cade dentro il volume di una piattaforma: entro halfWidth + 0,15 in s
+// (con l'escursione delle mobili) e tra il fondo (y - 0,15) e la sommità + 0,35.
+function dentroUnaPiattaforma(platforms, s, y) {
+  for (let i = 0; i < platforms.length; i++) {
+    const p = platforms[i];
+    if (p.broken) continue;
+    if (y < p.y - 0.15 || y > p.y + p.topOffset + 0.35) continue;
+    const pS = p.type === 'moving' ? p.baseS : p.s;
+    const pR = p.type === 'moving' ? p.range : 0;
+    if (Math.abs(shortestSDiff(s, pS)) <= p.halfWidth + pR + 0.15) return true;
+  }
+  return false;
+}
 
 export class CollectibleManager {
   constructor(scene) {
@@ -47,9 +65,9 @@ export class CollectibleManager {
       towerChestSpotted: null,
     };
     this.towerChest = null;
-    this.pendingTowerChestY = -1;
-    this.pendingTowerChestType = 'legno';
-    this.towerChestSpawned = false;
+    this.bauliTorre = []; // baule/i rari previsti per questa partita: { y, type, fatto }
+    this.primoScudoPendente = false;
+    this.moneteTendaIniziale = false;
 
     // Monete in una singola InstancedMesh (1 draw call)
     this.coinGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12);
@@ -157,13 +175,24 @@ export class CollectibleManager {
         ? Math.max(50, minNextCheckpointY)
         : Math.max(50, Math.ceil((startY + 1) / 50) * 50);
 
-    // Baule raro sulla torre: ~1 partita su 6, mai prima dei 40 m
-    this.towerChestSpawned = false;
+    // Nelle prime 5 partite il primo potenziamento arriva presto (14-22 m) ed è uno scudo
+    this.primoScudoPendente = false;
+    this.moneteTendaIniziale = startY >= 14;
+    if (startY < 14 && (saveManager.data?.stats?.gamesPlayed || 0) < 5) {
+      this.primoScudoPendente = true;
+      this.nextPowerupY = startY + 14 + this.rng() * 3;
+    }
+
+    // Bauli rari sulla torre: ~1 partita su 6 tra 44 e ~109 m (mai prima dei 40 m)
+    // e una seconda possibilità, ~1 su 8, tra 150 e 300 m
+    this.bauliTorre = [];
     if (this.rng() < 1 / 6) {
-      this.pendingTowerChestY = Math.max(44, startY + 44) + this.rng() * 65;
-      this.pendingTowerChestType = this.rng() < 0.65 ? 'legno' : 'argento';
-    } else {
-      this.pendingTowerChestY = -1;
+      const y = Math.max(44, startY + 44) + this.rng() * 65;
+      this.bauliTorre.push({ y, type: this.rng() < 0.65 ? 'legno' : 'argento', fatto: false });
+    }
+    if (this.rng() < 1 / 8) {
+      const y = Math.max(150, startY + 150) + this.rng() * 150;
+      this.bauliTorre.push({ y, type: this.rng() < 0.4 ? 'legno' : 'argento', fatto: false });
     }
   }
 
@@ -298,22 +327,66 @@ export class CollectibleManager {
   }
 
   ensureGeneratedUpTo(targetY, platforms, mode = 'standard', isDebugRun = false, maxLives = 3) {
+    // Monete della tenda garantita (14-22 m): colonna di 5 lungo il rimbalzo
+    if (!this.moneteTendaIniziale) {
+      const ultimaY0 = platforms.length ? platforms[platforms.length - 1].y : -Infinity;
+      for (let i = 0; i < platforms.length; i++) {
+        const t = platforms[i];
+        if (!t.tendaIniziale || t.broken) continue;
+        if (ultimaY0 < t.y + t.topOffset + 5.8) break; // si attende che la torre salga
+        this.moneteTendaIniziale = true;
+        this.spawnColonna(platforms, t.s, t.y + t.topOffset + 1.3, 0.85, 5);
+        this.nextCoinY = Math.max(this.nextCoinY, t.y + 6);
+        break;
+      }
+    }
+
     // Genera monete lungo il percorso principale
     while (this.nextCoinY < targetY) {
-      const candidate = platforms.find(
-        (p) => !p.broken && p.isMainPath && p.y >= this.nextCoinY && p.y <= this.nextCoinY + 4
-      );
+      // Tra le piattaforme della fascia si preferisce una rischiosa o a rimbalzo: lì la ricompensa
+      let candidate = null;
+      for (let i = 0; i < platforms.length; i++) {
+        const p = platforms[i];
+        if (p.y > this.nextCoinY + 4) break;
+        if (p.broken || !p.isMainPath || p.y < this.nextCoinY) continue;
+        if (!candidate) candidate = p;
+        if (TIPI_CON_RICOMPENSA.has(p.type)) {
+          candidate = p;
+          break;
+        }
+      }
       if (!candidate) {
         this.nextCoinY += 4;
         continue;
       }
-      const count = 3 + Math.floor(this.rng() * 3); // 3-5 monete
+      // Si aspetta che le piattaforme generate arrivino sopra l'arco: una piattaforma nata dopo
+      // non potrebbe più essere controllata e la moneta finirebbe al suo interno.
+      // (Prima di ogni estrazione dell'rng, così il seed non dipende dal ritmo delle chiamate.)
+      const ultimaY = platforms.length ? platforms[platforms.length - 1].y : -Infinity;
+      if (ultimaY < candidate.y + candidate.topOffset + 6.0) break;
+      const rischiosa = TIPI_RISCHIOSI.has(candidate.type);
+      const count = rischiosa ? 5 + Math.floor(this.rng() * 2) : 3 + Math.floor(this.rng() * 3);
       const dir = this.rng() < 0.5 ? 1 : -1;
-      for (let i = 0; i < count; i++) {
-        const t = i / Math.max(1, count - 1);
-        const cs = wrapS(candidate.s + dir * (t - 0.5) * 2.2);
-        const cy = candidate.y + candidate.topOffset + 0.9 + Math.sin(t * Math.PI) * 1.1;
-        this.spawnCoin(cs, cy);
+      const top = candidate.y + candidate.topOffset;
+      let fattaColonna = false;
+      if (candidate.type === 'awning' || candidate.type === 'fan') {
+        // Colonna di 4 monete lungo il rimbalzo (apice ≈ 5 m sulla tenda, ≈ 6,5 m sulla ventola)
+        const fan = candidate.type === 'fan';
+        const y0 = top + (fan ? 1.6 : 1.3);
+        const passo = fan ? 1.1 : 0.85;
+        if (this.colonnaLibera(platforms, candidate.s, y0, passo, 4)) {
+          this.spawnColonna(platforms, candidate.s, y0, passo, 4);
+          fattaColonna = true;
+        }
+      }
+      if (!fattaColonna) {
+        for (let i = 0; i < count; i++) {
+          const t = i / Math.max(1, count - 1);
+          const cs = wrapS(candidate.s + dir * (t - 0.5) * 2.2);
+          const cy = top + 0.9 + Math.sin(t * Math.PI) * 1.1;
+          if (dentroUnaPiattaforma(platforms, cs, cy)) continue; // scarta le monete incastrate
+          this.spawnCoin(cs, cy);
+        }
       }
       this.nextCoinY = candidate.y + 7.5 + this.rng() * 6.5;
     }
@@ -321,13 +394,24 @@ export class CollectibleManager {
     // Genera potenziamenti ogni ~55-70 m (niente cuori o scudi in Zen)
     while (this.nextPowerupY < targetY) {
       const candidate = platforms.find(
-        (p) => !p.broken && p.isMainPath && p.y >= this.nextPowerupY && p.y <= this.nextPowerupY + 5
+        (p) =>
+          !p.broken &&
+          p.isMainPath &&
+          !p.tendaIniziale &&
+          p.y >= this.nextPowerupY &&
+          p.y <= this.nextPowerupY + 5
       );
-      if (candidate) {
+      const ultimaY = platforms.length ? platforms[platforms.length - 1].y : -Infinity;
+      const yPotenziamento = candidate ? candidate.y + candidate.topOffset + 1.15 : 0;
+      if (candidate && ultimaY < yPotenziamento + 2.5) break; // si attende che la torre salga
+      if (candidate && !dentroUnaPiattaforma(platforms, candidate.s, yPotenziamento)) {
         let type = null;
         if (mode === 'zen') {
           type = this.rng() < 0.5 ? 'magnet' : 'rocket';
+        } else if (this.primoScudoPendente) {
+          type = 'shield';
         }
+        this.primoScudoPendente = false;
         this.spawnPowerup(candidate.s, candidate.y + candidate.topOffset + 1.15, type, maxLives);
         this.nextPowerupY = candidate.y + 52 + this.rng() * 20;
       } else {
@@ -366,36 +450,61 @@ export class CollectibleManager {
     }
 
     // Genera eventuale baule raro sulla torre (solo modalità con ricompense, mai in debug)
+    let prossimo = null;
+    for (let i = 0; i < this.bauliTorre.length; i++) {
+      if (!this.bauliTorre[i].fatto) {
+        prossimo = this.bauliTorre[i];
+        break;
+      }
+    }
     if (
-      !this.towerChestSpawned &&
+      prossimo &&
+      !this.towerChest &&
       !isDebugRun &&
       mode !== 'zen' &&
-      this.pendingTowerChestY > 0 &&
-      targetY >= this.pendingTowerChestY
+      targetY >= prossimo.y
     ) {
       const candidate = platforms.find(
         (p) =>
-          !p.broken &&
-          p.isMainPath &&
-          p.y >= this.pendingTowerChestY - 3 &&
-          p.y <= this.pendingTowerChestY + 6
+          !p.broken && p.isMainPath && p.y >= prossimo.y - 3 && p.y <= prossimo.y + 6
       );
       if (candidate) {
-        this.towerChestSpawned = true;
-        const type = this.pendingTowerChestType;
-        const model = createVoxelChest(type, 0.56);
         const y = candidate.y + candidate.topOffset + 0.95;
-        const tr = getPerimeterTransform(candidate.s, 0.85);
-        model.root.position.set(tr.x, y, tr.z);
-        this.scene.add(model.root);
-        this.towerChest = {
-          type,
-          s: candidate.s,
-          y,
-          mesh: model.root,
-          announced: false,
-        };
+        const ultimaY = platforms[platforms.length - 1].y;
+        if (dentroUnaPiattaforma(platforms, candidate.s, y)) {
+          prossimo.y += 3; // posto occupato: si riprova un po' più su
+        } else if (ultimaY >= y + 2.5) {
+          prossimo.fatto = true;
+          const type = prossimo.type;
+          const model = createVoxelChest(type, 0.56);
+          const tr = getPerimeterTransform(candidate.s, 0.85);
+          model.root.position.set(tr.x, y, tr.z);
+          this.scene.add(model.root);
+          this.towerChest = {
+            type,
+            s: candidate.s,
+            y,
+            mesh: model.root,
+            announced: false,
+          };
+        }
       }
+    }
+  }
+
+  // Vero se una colonna verticale di n monete non tocca nessuna piattaforma
+  colonnaLibera(platforms, s, y0, passo, n) {
+    for (let k = 0; k < n; k++) {
+      if (dentroUnaPiattaforma(platforms, s, y0 + k * passo)) return false;
+    }
+    return true;
+  }
+
+  spawnColonna(platforms, s, y0, passo, n) {
+    for (let k = 0; k < n; k++) {
+      const y = y0 + k * passo;
+      if (dentroUnaPiattaforma(platforms, s, y)) continue;
+      this.spawnCoin(s, y);
     }
   }
 
