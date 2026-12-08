@@ -12,6 +12,12 @@ import { sound } from './audio.js';
 import { mulberry32 } from './chests.js';
 import { isReducedFlashes, isReducedMotion } from './save.js';
 
+const CHIAVI_BARRICATA = {
+  el: { rf: 'bar_warn_rf_el', on: 'bar_warn_on_el', off: 'bar_warn_off_el', active: 'bar_active_el' },
+  std: { rf: 'bar_warn_rf_std', on: 'bar_warn_on_std', off: 'bar_warn_off_std', active: 'bar_active_std' },
+};
+const CHIAVI_GIGANTE = { rf: 'giant_warn_rf', on: 'giant_warn_on', off: 'giant_warn_off' };
+
 export class HazardManager {
   constructor(scene) {
     this.scene = scene;
@@ -56,6 +62,56 @@ export class HazardManager {
       this.geoCache[key] = new THREE.BoxGeometry(w, h, d);
     }
     return this.geoCache[key];
+  }
+
+  // Materiali di avviso della barricata: chiavi fisse (nessuna stringa né closure per frame)
+  matBarricata(h, stato) {
+    const chiavi = CHIAVI_BARRICATA[h.kindKey] || CHIAVI_BARRICATA.std;
+    const key = chiavi[stato];
+    let m = this.matCache[key];
+    if (m) return m;
+    const el = h.isElectric;
+    if (stato === 'active') {
+      m = this.makeMat({
+        color: el ? 0xef4444 : 0xf97316,
+        emissive: el ? 0xdc2626 : 0x7c2d12,
+        emissiveIntensity: el ? 0.9 : 0.25,
+        roughness: 0.35,
+      });
+    } else {
+      const rf = stato === 'rf';
+      const on = stato === 'on';
+      m = this.makeMat({
+        color: el ? 0xef4444 : 0xf97316,
+        emissive: el ? 0xdc2626 : 0x7c2d12,
+        emissiveIntensity: rf ? 0.95 : on ? 1.8 : 0.1,
+        roughness: 0.35,
+        transparent: true,
+        opacity: rf ? 0.68 : on ? 0.88 : 0.32,
+      });
+    }
+    m.userData.shared = true;
+    this.matCache[key] = m;
+    return m;
+  }
+
+  matGiganteAvviso(stato) {
+    const key = CHIAVI_GIGANTE[stato];
+    let m = this.matCache[key];
+    if (m) return m;
+    const rf = stato === 'rf';
+    const on = stato === 'on';
+    m = this.makeMat({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: rf ? 0.8 : on ? 1.4 : 0.25,
+      roughness: 0.35,
+      transparent: true,
+      opacity: rf ? 0.6 : on ? 0.78 : 0.28,
+    });
+    m.userData.shared = true;
+    this.matCache[key] = m;
+    return m;
   }
 
   getMat(key, factory) {
@@ -475,32 +531,13 @@ export class HazardManager {
           h.warnTime = Math.max(0, h.warnTime - dt);
           if (h.warnTime > 0) {
             const flash = isReducedFlashes() ? true : Math.sin(time * 14) > 0;
-            const matKey = isReducedFlashes()
-              ? `bar_warn_rf_${h.kindKey}`
-              : flash
-                ? `bar_warn_on_${h.kindKey}`
-                : `bar_dormant_${h.kindKey}`;
-            h.barMesh.material = this.getMat(matKey, () =>
-              this.makeMat({
-                color: h.isElectric ? 0xef4444 : 0xf97316,
-                emissive: h.isElectric ? 0xdc2626 : 0x7c2d12,
-                emissiveIntensity: isReducedFlashes() ? 0.95 : flash ? 1.8 : 0.1,
-                roughness: 0.35,
-                transparent: true,
-                opacity: isReducedFlashes() ? 0.68 : flash ? 0.88 : 0.32,
-              })
-            );
+            const statoAvviso = isReducedFlashes() ? 'rf' : flash ? 'on' : 'off';
+            const matAvviso = this.matBarricata(h, statoAvviso);
+            if (h.barMesh.material !== matAvviso) h.barMesh.material = matAvviso;
             continue;
           }
           h.state = 'active';
-          h.barMesh.material = this.getMat(`bar_active_${h.kindKey}`, () =>
-            this.makeMat({
-              color: h.isElectric ? 0xef4444 : 0xf97316,
-              emissive: h.isElectric ? 0xdc2626 : 0x7c2d12,
-              emissiveIntensity: h.isElectric ? 0.9 : 0.25,
-              roughness: 0.35,
-            })
-          );
+          h.barMesh.material = this.matBarricata(h, 'active');
           if (Math.abs(h.y - player.y) < 10) {
             sound.barricadeActivate();
           }
@@ -526,17 +563,9 @@ export class HazardManager {
         if (h.warnState === 'warning') {
           h.warnTime = Math.max(0, h.warnTime - dt);
           const flash = isReducedFlashes() ? true : Math.sin(time * 12) > 0;
-          const gKey = isReducedFlashes() ? 'giant_warn_rf' : flash ? 'giant_warn_on' : 'giant_warn_off';
-          h.beamMesh.material = this.getMat(gKey, () =>
-            this.makeMat({
-              color: 0xf59e0b,
-              emissive: 0xd97706,
-              emissiveIntensity: isReducedFlashes() ? 0.8 : flash ? 1.4 : 0.25,
-              roughness: 0.35,
-              transparent: true,
-              opacity: isReducedFlashes() ? 0.6 : flash ? 0.78 : 0.28,
-            })
-          );
+          const statoGigante = isReducedFlashes() ? 'rf' : flash ? 'on' : 'off';
+          const matGigante = this.matGiganteAvviso(statoGigante);
+          if (h.beamMesh.material !== matGigante) h.beamMesh.material = matGigante;
           if (h.warnTime <= 0) {
             h.warnState = 'active';
             h.beamMesh.material = this.getMat('giant_active', () =>

@@ -21,6 +21,8 @@ export class TutorialOverlay {
     this.maxDistMoved = 0;
     this.waitingCorner = false;
     this.step1Shown = false;
+    this.prevVy = 0;
+    this.calciIniziali = null;
   }
 
   maybeStart(force = false) {
@@ -32,6 +34,8 @@ export class TutorialOverlay {
     this.maxDistMoved = 0;
     this.waitingCorner = false;
     this.step1Shown = false;
+    this.prevVy = 0;
+    this.calciIniziali = null;
     this.render();
     this.el?.classList.remove('hidden');
   }
@@ -47,9 +51,13 @@ export class TutorialOverlay {
     this.el?.classList.add('hidden');
   }
 
-  update(dt, { s, landings, vy, nearCorner }) {
+  // Stato opzionale: `calcioPossibile` (il calcio scatterebbe ora) e `calci` (contatore dei calci
+  // da spigolo). Se mancano, si ripiega su una stima con vy e vicinanza allo spigolo.
+  update(dt, { s, landings, vy, nearCorner, calcioPossibile, calci }) {
     if (!this.active) return;
     this.timer += dt;
+    const vyPrecedente = this.prevVy;
+    this.prevVy = vy;
 
     if (this.step === 0) {
       if (this.startS === null && typeof s === 'number') {
@@ -81,15 +89,26 @@ export class TutorialOverlay {
       }
     } else if (this.step === 2) {
       if (this.waitingCorner) {
-        if (nearCorner && vy < 0) {
+        const possibile = calcioPossibile !== undefined ? calcioPossibile : nearCorner && vy < -8;
+        if (typeof calci === 'number') this.calciIniziali = calci;
+        if (possibile) {
           this.waitingCorner = false;
           this.timer = 0;
           this.render();
           this.el?.classList.remove('hidden');
         }
-      } else if (this.timer >= 3.2) {
-        traccia('tutorial_passo', { passo: 3, secondi: Number(this.timer.toFixed(1)) });
-        this.skip();
+      } else {
+        let calcioFatto;
+        if (typeof calci === 'number' && this.calciIniziali !== null) {
+          calcioFatto = calci > this.calciIniziali;
+        } else {
+          // Il calcio imposta una velocità verticale di circa 12,8 m/s partendo da una caduta
+          calcioFatto = vyPrecedente < -8 && vy > 10 && vy < 16 && nearCorner;
+        }
+        if (calcioFatto || this.timer >= 3.2) {
+          traccia('tutorial_passo', { passo: 3, secondi: Number(this.timer.toFixed(1)) });
+          this.skip();
+        }
       }
     }
   }
@@ -107,7 +126,7 @@ export class TutorialOverlay {
       textEl.textContent = "Salti da solo: guida l'atterraggio";
       if (handEl) handEl.style.display = 'none';
     } else {
-      textEl.textContent = "Allo spigolo, spingi verso l'angolo per rimbalzare";
+      textEl.textContent = "Se cadi vicino a uno spigolo, spingi verso l'angolo: rimbalzi!";
       if (handEl) handEl.style.display = 'none';
     }
   }
