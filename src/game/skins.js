@@ -162,14 +162,14 @@ export const TRAILS = [
   { id: 'sparks', name: 'Scintille', cost: 140, rarity: 'raro', source: 'entrambi' },
   { id: 'neon', name: 'Scia Neon', cost: 200, rarity: 'raro', source: 'entrambi' },
   { id: 'rainbow', name: 'Arcobaleno', cost: 280, rarity: 'epico', source: 'entrambi' },
-  { id: 'gold', name: 'Polvere d’oro', cost: 350, rarity: 'leggendario', source: 'entrambi' },
+  { id: 'gold', name: 'Polvere d’oro', cost: 450, rarity: 'leggendario', source: 'entrambi' },
 ];
 
 export const LANDINGS = [
   { id: 'dust', name: 'Polvere', cost: 0, rarity: 'comune', source: 'entrambi' },
   { id: 'ice', name: 'Cristalli', cost: 110, rarity: 'raro', source: 'entrambi' },
   { id: 'fire', name: 'Scintille fuoco', cost: 170, rarity: 'epico', source: 'entrambi' },
-  { id: 'stars', name: 'Stelle', cost: 240, rarity: 'leggendario', source: 'entrambi' },
+  { id: 'stars', name: 'Stelle', cost: 450, rarity: 'leggendario', source: 'entrambi' },
 ];
 
 export function applySkinToRig(rig, skinId) {
@@ -211,6 +211,8 @@ export function equipOrBuySkin(id) {
   if (!skin) return false;
   const col = saveManager.data.collection;
   if (!col.unlockedSkins.includes(id)) {
+    // Le skin esclusive dei bauli non si comprano (costo 0): si ottengono solo aprendo bauli
+    if (skin.source === 'baule') return false;
     if (!spendCoins(skin.cost)) return false;
     col.unlockedSkins.push(id);
     traccia('acquisto', { categoria: 'skin', id, costo: skin.cost });

@@ -2,10 +2,15 @@ import { saveManager } from './save.js';
 import { addCoins, spendCoins } from './economy.js';
 import { SKINS, TRAILS, LANDINGS } from './skins.js';
 
+// Bauli: si sbloccano coi metri saliti nelle partite (i metri in eccesso passano al baule successivo).
 // Obiettivi di bilanciamento (B8):
-// - Un giocatore che fa 3–5 partite al giorno (150–300 m totali) apre ~1 baule Legno/Argento al giorno,
-//   ~1 baule Oro a settimana e ~1 baule Cristallo ogni 2–3 settimane.
-// - Tutte le skin esclusive dei bauli sono trovabili in circa 2 mesi di gioco regolare.
+// - Un giocatore che fa 3–5 partite al giorno (150–300 m totali) apre ~1 baule Legno/Argento al giorno
+//   e ~1 baule Oro a settimana.
+// - Il Cristallo arriva dal traguardo dei 300 m (una tantum) e, in modo regolare, ogni 4° baule Oro aperto.
+// - Garanzia leggendaria: ogni baule Oro o Cristallo aperto senza leggendario incrementa `sinceLegendary`;
+//   al 6° baule consecutivo senza leggendario ne esce uno non posseduto (se ne restano).
+// - Garanzia anti-sfortuna: dopo 5 bauli senza oggetti nuovi, il successivo ne dà uno almeno Raro.
+// - Le skin esclusive dei bauli restano ottenibili solo da qui (non si comprano con le monete).
 
 export const RARITIES = ['comune', 'raro', 'epico', 'leggendario'];
 
@@ -164,16 +169,24 @@ function pickRarity(weights, rng, minRarity = null) {
   return RARITIES[Math.max(0, minIdx)];
 }
 
-function pickUnownedItem(targetRarity, ownedSets, rng, allItems) {
+function haOggetto(item, ownedSets) {
+  if (item.category === 'skin') return ownedSets.skins.has(item.id);
+  if (item.category === 'trail') return ownedSets.trails.has(item.id);
+  return ownedSets.landings.has(item.id);
+}
+
+// Cerca un oggetto non posseduto della rarità estratta; se è esaurita scende fino alla rarità minima,
+// poi sale verso l'alto e solo alla fine scende sotto il minimo. Null = collezione davvero completa.
+function pickUnownedItem(targetRarity, ownedSets, rng, allItems, minRarity = null) {
   const startIdx = RARITIES.indexOf(targetRarity);
-  for (let idx = startIdx; idx >= 0; idx--) {
+  const minIdx = minRarity ? Math.max(0, RARITIES.indexOf(minRarity)) : 0;
+  const ordine = [];
+  for (let i = startIdx; i >= minIdx; i--) ordine.push(i);
+  for (let i = startIdx + 1; i < RARITIES.length; i++) ordine.push(i);
+  for (let i = minIdx - 1; i >= 0; i--) ordine.push(i);
+  for (const idx of ordine) {
     const r = RARITIES[idx];
-    const pool = allItems.filter((item) => {
-      if (item.rarity !== r) return false;
-      if (item.category === 'skin') return !ownedSets.skins.has(item.id);
-      if (item.category === 'trail') return !ownedSets.trails.has(item.id);
-      return !ownedSets.landings.has(item.id);
-    });
+    const pool = allItems.filter((item) => item.rarity === r && !haOggetto(item, ownedSets));
     if (pool.length > 0) {
       const chosen = pool[Math.floor(rng() * pool.length)];
       if (chosen.category === 'skin') ownedSets.skins.add(chosen.id);
@@ -196,6 +209,7 @@ export function generateChestLoot({
   ownedTrails = ['none'],
   ownedLandings = ['dust'],
   chestsSinceNewItem = 0,
+  sinceLegendary = 0,
 }) {
   const cfg = CHEST_TYPES[chestType] || CHEST_TYPES.legno;
   const rng = mulberry32(seed >>> 0);
@@ -210,6 +224,10 @@ export function generateChestLoot({
   let newItemsCount = 0;
   let totalCoins = 0;
   let pityTriggered = false;
+  let legendaryObtained = false;
+  const haGaranziaLegg = chestType === 'oro' || chestType === 'cristallo';
+  const leggRimasti = allItems.some((it) => it.rarity === 'leggendario' && !haOggetto(it, ownedSets));
+  const forzaLegg = haGaranziaLegg && sinceLegendary >= 5 && leggRimasti;
 
   // 1. Mucchio di monete garantito
   const [minC, maxC] = cfg.coinsRange;
@@ -225,11 +243,12 @@ export function generateChestLoot({
   // 2. Garanzia anti-sfortuna: dopo 5 bauli consecutivi senza oggetti nuovi, il successivo ne dà uno almeno Raro
   const pityActive = chestsSinceNewItem >= 5;
 
-  const tryAddItem = (minRar = null) => {
-    const targetRarity = pickRarity(cfg.rarityWeights, rng, minRar);
-    const item = pickUnownedItem(targetRarity, ownedSets, rng, allItems);
+  const tryAddItem = (minRar = null, forzaLeggendario = false) => {
+    const targetRarity = forzaLeggendario ? 'leggendario' : pickRarity(cfg.rarityWeights, rng, minRar);
+    const item = pickUnownedItem(targetRarity, ownedSets, rng, allItems, forzaLeggendario ? 'leggendario' : minRar);
     if (item) {
       newItemsCount += 1;
+      if (item.rarity === 'leggendario') legendaryObtained = true;
       rewards.push({
         kind: 'item',
         category: item.category,
@@ -242,10 +261,11 @@ export function generateChestLoot({
     }
     const dupCoins = RARITY_META[targetRarity]?.dupCoins || 40;
     totalCoins += dupCoins;
+    const completa = allItems.every((it) => haOggetto(it, ownedSets));
     rewards.push({
       kind: 'coins',
       amount: dupCoins,
-      label: `${dupCoins} monete (collezione completa)`,
+      label: `${dupCoins} monete (${completa ? 'collezione completa' : 'doppione convertito'})`,
       rarity: targetRarity,
       isDuplicateFallback: true,
     });
@@ -253,7 +273,9 @@ export function generateChestLoot({
   };
 
   // Primo tiro oggetto
-  if (pityActive) {
+  if (forzaLegg) {
+    tryAddItem(null, true);
+  } else if (pityActive) {
     pityTriggered = true;
     const minPity = cfg.guaranteedMinRarity === 'epico' ? 'epico' : 'raro';
     tryAddItem(minPity);
@@ -295,6 +317,7 @@ export function generateChestLoot({
     newItemsCount,
     pityTriggered,
     nextChestsSinceNewItem: newItemsCount > 0 ? 0 : chestsSinceNewItem + 1,
+    nextSinceLegendary: !haGaranziaLegg ? sinceLegendary : legendaryObtained ? 0 : sinceLegendary + 1,
   };
 }
 
@@ -305,6 +328,7 @@ export function ensureChestState() {
       slots: [null, null, null, null],
       queue: [],
       chestsSinceNewItem: 0,
+      sinceLegendary: 0,
       milestonesClaimed: { normal: [] },
       opened: { legno: 0, argento: 0, oro: 0, cristallo: 0 },
       nextId: 1,
@@ -315,6 +339,7 @@ export function ensureChestState() {
     d.chests.slots = [null, null, null, null];
   }
   if (!Array.isArray(d.chests.queue)) d.chests.queue = [];
+  if (typeof d.chests.sinceLegendary !== 'number') d.chests.sinceLegendary = 0;
   if (!d.chests.pendingBoosts) d.chests.pendingBoosts = { shield: 0, magnet: 0 };
   return d.chests;
 }
@@ -341,7 +366,13 @@ export function getInstantOpenCost(slot) {
   if (!cfg) return 0;
   const remaining = Math.max(0, cfg.meters - slot.unlockedMeters);
   if (remaining <= 0) return 0;
-  return Math.max(20, Math.ceil(remaining / 2));
+  // 1 moneta per metro mancante: non rende mai più delle monete che il baule stesso restituisce
+  return Math.max(30, Math.ceil(remaining));
+}
+
+export function bauliPieni() {
+  const ch = ensureChestState();
+  return ch.slots.every((s) => s !== null) && ch.queue.length >= 4;
 }
 
 export function awardChest(type) {
@@ -389,30 +420,59 @@ export function startUnlockChest(slotIndex) {
   return true;
 }
 
+/**
+ * Aggiunge metri allo sblocco. I metri in eccesso passano al primo baule successivo non pronto
+ * (che viene messo in sblocco); se nessuno è in sblocco si avvia il primo non pronto.
+ * Ritorna lo stato del primo baule toccato (compatibile con l'uso storico) più `slotCompletati`
+ * (indici di tutti i bauli completati in questa chiamata), oppure null se non c'è nulla da sbloccare.
+ */
 export function addUnlockMeters(meters) {
   if (!meters || meters <= 0) return null;
   const ch = ensureChestState();
-  const idx = getUnlockingSlotIndex();
-  if (idx === -1) return null;
-  const slot = ch.slots[idx];
-  const cfg = CHEST_TYPES[slot.type];
-  if (!cfg) return null;
+  let resto = Math.round(meters);
+  if (resto <= 0) return null;
+  let primo = null;
+  const slotCompletati = [];
 
-  const prevMeters = slot.unlockedMeters;
-  slot.unlockedMeters = Math.min(cfg.meters, Math.round(prevMeters + meters));
-  const justCompleted = prevMeters < cfg.meters && slot.unlockedMeters >= cfg.meters;
-  if (justCompleted) {
-    slot.unlocking = false;
+  for (let guardia = 0; resto > 0 && guardia < 12; guardia++) {
+    let idx = getUnlockingSlotIndex();
+    if (idx === -1) {
+      idx = ch.slots.findIndex((s) => s && CHEST_TYPES[s.type] && !isChestReady(s));
+      if (idx === -1) break;
+      ch.slots[idx].unlocking = true;
+    }
+    const slot = ch.slots[idx];
+    const cfg = CHEST_TYPES[slot.type];
+    if (!cfg) {
+      slot.unlocking = false;
+      continue;
+    }
+    const prevMeters = slot.unlockedMeters;
+    const servono = Math.max(0, cfg.meters - prevMeters);
+    const usati = Math.min(servono, resto);
+    slot.unlockedMeters = prevMeters + usati;
+    resto -= usati;
+    const justCompleted = prevMeters < cfg.meters && slot.unlockedMeters >= cfg.meters;
+    if (slot.unlockedMeters >= cfg.meters) {
+      slot.unlocking = false;
+      if (justCompleted) slotCompletati.push(idx);
+    }
+    if (!primo) {
+      primo = {
+        slotIndex: idx,
+        type: slot.type,
+        prevMeters,
+        newMeters: slot.unlockedMeters,
+        targetMeters: cfg.meters,
+        justCompleted,
+      };
+    }
   }
+
+  if (!primo) return null;
+  primo.slotCompletati = slotCompletati;
   saveManager.save();
-  return {
-    slotIndex: idx,
-    type: slot.type,
-    prevMeters,
-    newMeters: slot.unlockedMeters,
-    targetMeters: cfg.meters,
-    justCompleted,
-  };
+  return primo;
 }
 
 export function checkAndAwardHeightMilestones(modeKey, maxMeters) {
@@ -457,6 +517,7 @@ export function openChestSlot(slotIndex, useCoins = false) {
     ownedTrails: col.unlockedTrails,
     ownedLandings: col.unlockedLandings,
     chestsSinceNewItem: ch.chestsSinceNewItem || 0,
+    sinceLegendary: ch.sinceLegendary || 0,
   });
 
   // Applica premi al salvataggio
@@ -476,6 +537,7 @@ export function openChestSlot(slotIndex, useCoins = false) {
   }
 
   ch.chestsSinceNewItem = loot.nextChestsSinceNewItem;
+  ch.sinceLegendary = loot.nextSinceLegendary;
   ch.opened[slot.type] = (ch.opened[slot.type] || 0) + 1;
   saveManager.data.stats.chestsItemsFound =
     (saveManager.data.stats.chestsItemsFound || 0) + loot.newItemsCount;
@@ -487,6 +549,14 @@ export function openChestSlot(slotIndex, useCoins = false) {
   if (getUnlockingSlotIndex() === -1) {
     const nextToUnlock = ch.slots.find((s) => s && !isChestReady(s));
     if (nextToUnlock) nextToUnlock.unlocking = true;
+  }
+
+  // Fonte regolare di Cristallo: ogni 4° baule Oro aperto. Il controllo avviene dopo aver liberato lo slot,
+  // quindi di norma c'è posto; se i bauli fossero comunque pieni si salta (nessuna conversione in monete)
+  // e si riprova ai multipli successivi di 4 Oro aperti.
+  if (slot.type === 'oro' && ch.opened.oro % 4 === 0 && !bauliPieni()) {
+    const premio = awardChest('cristallo');
+    if (premio) loot.bonusChest = premio;
   }
 
   saveManager.save();

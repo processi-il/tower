@@ -15,6 +15,7 @@ for (const type of Object.keys(CHEST_TYPES)) {
   let totalItems = 0;
   let pityTriggers = 0;
   let streak = 0;
+  let sinceLegg = 0;
 
   for (let i = 0; i < N; i++) {
     const res = generateChestLoot({
@@ -24,10 +25,12 @@ for (const type of Object.keys(CHEST_TYPES)) {
       ownedTrails: ['none'],
       ownedLandings: ['dust'],
       chestsSinceNewItem: streak,
+      sinceLegendary: sinceLegg,
     });
     totalCoins += res.totalCoins;
     if (res.pityTriggered) pityTriggers += 1;
     streak = res.nextChestsSinceNewItem;
+    sinceLegg = res.nextSinceLegendary;
     for (const rw of res.rewards) {
       if (rw.kind === 'item') {
         totalItems += 1;
@@ -44,6 +47,7 @@ for (const type of Object.keys(CHEST_TYPES)) {
     const ownedTrails = ['none'];
     const ownedLandings = ['dust'];
     let sinceNew = 0;
+    let sinceLeggRun = 0;
     let opened = 0;
     while (
       ownedSkins.length + ownedTrails.length + ownedLandings.length - 3 < TOTAL_ITEMS &&
@@ -57,8 +61,10 @@ for (const type of Object.keys(CHEST_TYPES)) {
         ownedTrails,
         ownedLandings,
         chestsSinceNewItem: sinceNew,
+        sinceLegendary: sinceLeggRun,
       });
       sinceNew = res.nextChestsSinceNewItem;
+      sinceLeggRun = res.nextSinceLegendary;
       for (const rw of res.rewards) {
         if (rw.kind === 'item') {
           if (rw.category === 'skin' && !ownedSkins.includes(rw.id)) ownedSkins.push(rw.id);
@@ -78,4 +84,36 @@ for (const type of Object.keys(CHEST_TYPES)) {
   );
   console.log(`  Garanzia attivata: ${pityTriggers} volte (${((pityTriggers / N) * 100).toFixed(2)}%)`);
   console.log(`  Bauli medi per completare la collezione: ${(sumChestsToComplete / RUNS).toFixed(1)}\n`);
+}
+
+// Frequenza dei leggendari con la garanzia (partendo da collezione vuota, 20 bauli Oro consecutivi)
+{
+  let since = 0;
+  let leggendari = 0;
+  const skins = ['default'];
+  const trails = ['none'];
+  const landings = ['dust'];
+  let maxSenza = 0;
+  let senza = 0;
+  for (let i = 1; i <= 20; i++) {
+    const res = generateChestLoot({
+      chestType: 'oro',
+      seed: i * 4099,
+      ownedSkins: skins,
+      ownedTrails: trails,
+      ownedLandings: landings,
+      sinceLegendary: since,
+    });
+    since = res.nextSinceLegendary;
+    let ottenuto = false;
+    for (const rw of res.rewards) {
+      if (rw.kind !== 'item') continue;
+      if (rw.rarity === 'leggendario') ottenuto = true;
+      if (rw.category === 'skin') skins.push(rw.id);
+      if (rw.category === 'trail') trails.push(rw.id);
+      if (rw.category === 'landing') landings.push(rw.id);
+    }
+    if (ottenuto) { leggendari += 1; senza = 0; } else { senza += 1; maxSenza = Math.max(maxSenza, senza); }
+  }
+  console.log(`[Garanzia leggendaria] 20 Oro consecutivi: ${leggendari} leggendari, massimo ${maxSenza} Oro di fila senza leggendario (atteso <= 5)`);
 }
