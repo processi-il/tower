@@ -1,6 +1,6 @@
 import { saveManager } from './save.js';
 import { addCoins } from './economy.js';
-import { awardChest } from './chests.js';
+import { awardChest, bauliPieni } from './chests.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -42,6 +42,9 @@ export function getTimeUntilMidnightText() {
   return `${h} h ${m} m`;
 }
 
+// Missioni basate sui metri: l'obiettivo si adatta alla media del giocatore (vedi scalaObiettivoMetri)
+const TIPI_A_METRI = new Set(['reach_m', 'no_hit']);
+
 const MISSION_POOL = [
   { type: 'reach_m', label: (t) => `Raggiungi ${t} m in una partita`, targets: [60, 100, 140], reward: 40 },
   { type: 'perfect_total', label: (t) => `Fai ${t} atterraggi perfetti`, targets: [6, 12, 18], reward: 45 },
@@ -50,6 +53,75 @@ const MISSION_POOL = [
   { type: 'no_hit', label: (t) => `Arriva a ${t} m senza colpi`, targets: [40, 60, 90], reward: 50 },
   { type: 'play_games', label: (t) => `Completa ${t} partite`, targets: [3, 5], reward: 35 },
 ];
+
+/**
+ * Scala un obiettivo in metri in base alla media del giocatore (almeno 3 partite).
+ * Gli obiettivi base (60/100/140 m...) corrispondono a una media di riferimento di 80 m.
+ * Limiti: da 0,6x a 2x del base e comunque tra 30 e 400 m; arrotondato a 5 (a 10 sopra i 100 m).
+ */
+function scalaObiettivoMetri(base) {
+  const st = saveManager.data.stats || {};
+  const partite = st.gamesPlayed || 0;
+  if (partite < 3) return base;
+  const media = (st.totalMeters || 0) / partite;
+  if (!(media > 0)) return base;
+  const fattore = Math.min(2, Math.max(0.6, media / 80));
+  let v = Math.min(400, Math.max(30, base * fattore));
+  const passo = v >= 100 ? 10 : 5;
+  v = Math.round(v / passo) * passo;
+  return v;
+}
+
+// Ritira in automatico ciò che era completato e non ritirato prima di rigenerare le missioni
+function ritiraAutomaticamente(mData) {
+  let monete = 0;
+  for (const m of mData.items || []) {
+    if (!m.claimed && m.progress >= m.target) {
+      m.claimed = true;
+      mData.chestProgress = Math.min(3, (mData.chestProgress || 0) + 1);
+      monete += m.reward || 0;
+    }
+  }
+  if (monete > 0) addCoins(monete);
+
+  let baule = null;
+  // Se i bauli sono pieni awardChest lo converte in monete (a mezzanotte non si può chiedere nulla)
+  if (mData.lastDate && (mData.chestProgress || 0) >= 3 && mData.chestClaimedDate !== mData.lastDate) {
+    const streak = mData.streak || 1;
+    const tipo = streak > 0 && streak % 7 === 0 ? 'oro' : 'argento';
+    const res = awardChest(tipo);
+    if (res) baule = tipo;
+  }
+
+  if (monete > 0 || baule) {
+    const prec = mData.ultimoRitiroAutomatico;
+    // Se l'avviso precedente non è stato ancora mostrato, somma i valori
+    mData.ultimoRitiroAutomatico = {
+      monete: monete + (prec?.monete || 0),
+      baule: baule || prec?.baule || null,
+    };
+  }
+}
+
+/** Restituisce il riepilogo dell'ultimo ritiro automatico e lo azzera (per l'avviso in interfaccia). */
+export function prendiRitiroAutomatico() {
+  const mData = saveManager.data.missions;
+  const r = mData.ultimoRitiroAutomatico || null;
+  if (r) {
+    mData.ultimoRitiroAutomatico = null;
+    saveManager.save();
+  }
+  return r;
+}
+
+export function segnaMissioniViste() {
+  saveManager.data.missions.seenDate = getTodayKey(0);
+  saveManager.save();
+}
+
+export function ciSonoMissioniNuove() {
+  return saveManager.data.missions.seenDate !== getTodayKey(0);
+}
 
 export function ensureDailyState() {
   const today = getTodayKey(0);
@@ -66,13 +138,16 @@ export function ensureDailyState() {
       mData.streak = Math.max(0, mData.streak - missedDays);
     }
 
+    ritiraAutomaticamente(mData);
+
     const rng = mulberry32(dateToSeed('missions_' + today));
     const pool = MISSION_POOL.slice();
     const picked = [];
     for (let i = 0; i < 3 && pool.length > 0; i++) {
       const idx = Math.floor(rng() * pool.length);
       const tmpl = pool.splice(idx, 1)[0];
-      const target = tmpl.targets[Math.floor(rng() * tmpl.targets.length)];
+      const targetBase = tmpl.targets[Math.floor(rng() * tmpl.targets.length)];
+      const target = TIPI_A_METRI.has(tmpl.type) ? scalaObiettivoMetri(targetBase) : targetBase;
       picked.push({
         id: `${today}_${tmpl.type}`,
         type: tmpl.type,
@@ -141,6 +216,8 @@ export function claimDailyChest() {
   const today = getTodayKey(0);
   const mData = saveManager.data.missions;
   if (mData.chestClaimedDate === today || (mData.chestProgress || 0) < 3) return null;
+  // Con slot e coda pieni non si ritira (e non si marca nulla): il chiamante riceve un valore falso
+  if (bauliPieni()) return null;
   mData.chestClaimedDate = today;
   const streak = mData.streak || 1;
   const chestType = streak > 0 && streak % 7 === 0 ? 'oro' : 'argento';
