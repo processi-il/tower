@@ -1761,6 +1761,21 @@ body {
   border: 1px solid rgba(56, 189, 248, 0.45);
 }
 
+/* Il testo va a capo e il pulsante resta intero anche a 360 px */
+.daily-card > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.daily-card > div small {
+  display: block;
+  margin-top: 2px;
+}
+
+.daily-card > .mini-btn {
+  flex: 0 0 auto;
+}
+
 /* ================= TUTORIAL & CONTROLLI TOUCH ================= */
 .tutorial-overlay {
   position: absolute;

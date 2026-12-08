@@ -510,7 +510,10 @@ export class ModalManager {
       <div class="chest-banner">
         <div>
           <strong>${icon('gift')} Baule giornaliero (${mData.chestProgress}/3 missioni)</strong>
-          <small>Serie: ${mData.streak > 0 ? ((mData.streak - 1) % 7) + 1 : 0} giorni su 7 (${mData.streak || 0} in totale) • Nuove missioni tra ${getTimeUntilMidnightText()}</small>
+          <small>Serie: ${(() => {
+            const giorniSerie = mData.streak > 0 ? ((mData.streak - 1) % 7) + 1 : 0;
+            return `${giorniSerie} ${giorniSerie === 1 ? 'giorno' : 'giorni'} su 7`;
+          })()} (${mData.streak || 0} in totale) • Nuove missioni tra ${getTimeUntilMidnightText()}</small>
         </div>
         <button id="claim-chest-btn" class="mini-btn ${chestReady ? 'primary' : ''}" ${chestReady ? '' : 'disabled'}>
           ${chestClaimed ? 'Ritirato' : chestReady ? (pieni ? 'Libera uno slot' : 'Ritira baule') : `${mData.chestProgress}/3`}
