@@ -38,6 +38,8 @@ const AWNING_BIOME_PALETTES = {
   garden: { stripeA: '#65a30d', stripeB: '#fef3c7', metal: 0x365314 },
   stratosphere: { stripeA: '#38bdf8', stripeB: '#f8fafc', metal: 0x475569 },
 };
+// Quota locale della tela della tenda d'angolo (sommità = topOffset 0,14)
+const CORNER_TELA_Y = 0.09;
 function getAwningPalette(biomeId) {
   return AWNING_BIOME_PALETTES[biomeId] || AWNING_BIOME_PALETTES.awnings;
 }
@@ -173,6 +175,7 @@ const REFUGE_THEMES = {
     style: 'pergola',
   },
 };
+const REFUGE_THEME_IDS = Object.keys(REFUGE_THEMES);
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -254,6 +257,7 @@ export class PlatformManager {
     this.bersaglioMesh = new THREE.InstancedMesh(this.bersaglioGeo, this.bersaglioMat, 32);
     this.bersaglioMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.bersaglioMesh.frustumCulled = false;
+    this.bersaglioMesh.renderOrder = 2;
     this.bersaglioMesh.count = 0;
     this.bersaglioMesh.visible = false;
     this.scene.add(this.bersaglioMesh);
@@ -271,6 +275,7 @@ export class PlatformManager {
     this.fanAirMesh = new THREE.InstancedMesh(this.fanAirGeo, this.fanAirMat, 24);
     this.fanAirMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.fanAirMesh.frustumCulled = false;
+    this.fanAirMesh.renderOrder = 3;
     this.fanAirMesh.count = 0;
     this.fanAirMesh.visible = false;
     this.scene.add(this.fanAirMesh);
@@ -289,6 +294,7 @@ export class PlatformManager {
     this.wallShadowMesh = new THREE.InstancedMesh(this.wallShadowGeo, this.wallShadowMat, 48);
     this.wallShadowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.wallShadowMesh.frustumCulled = false;
+    this.wallShadowMesh.renderOrder = -1;
     this.wallShadowMesh.count = 0;
     this.wallShadowMesh.visible = false;
     this.scene.add(this.wallShadowMesh);
@@ -426,15 +432,19 @@ export class PlatformManager {
     const key = `scallop_${width.toFixed(2)}_${depth.toFixed(2)}`;
     if (!this.geoCache[key]) {
       const parts = [];
-      const bar = new THREE.BoxGeometry(width + 0.04, 0.06, 0.1);
-      bar.translate(0, -0.04, depth * 0.54);
+      // Faccia frontale del rullo (getAwningMetalGeo): z = depth*0.5 + 0.02 + 0.07.
+      // Barra e denti stanno interamente davanti, con la faccia posteriore a 0,012 m dal rullo,
+      // e la barra non è più larga del rullo: nessuna faccia complanare, anche con l'onda in y.
+      const zRetro = depth * 0.5 + 0.09 + 0.012;
+      const bar = new THREE.BoxGeometry(width, 0.06, 0.1);
+      bar.translate(0, -0.04, zRetro + 0.05);
       parts.push(bar);
       const teeth = Math.max(4, Math.floor(width / 0.35));
       const tw = (width * 0.92) / teeth;
       for (let i = 0; i < teeth; i++) {
         const tx = -width * 0.46 + tw * (i + 0.5);
         const tooth = new THREE.BoxGeometry(tw * 0.65, 0.09, 0.08);
-        tooth.translate(tx, -0.1, depth * 0.54);
+        tooth.translate(tx, -0.1, zRetro + 0.04);
         parts.push(tooth);
       }
       const merged = mergeGeometries(parts, false);
@@ -451,12 +461,14 @@ export class PlatformManager {
       const span = armLen + depth;
       const parts = [];
       // Cassonetti contro i due muri
-      const casZ = new THREE.BoxGeometry(armLen + 0.16, 0.22, 0.22);
-      casZ.translate(TOWER_HALF - armLen * 0.5 + 0.08, 0.02, TOWER_HALF + 0.08);
+      // Sommità a 0,13 (la tela d'angolo arriva a 0,14) e lato lontano rientrato di 0,02 m
+      // rispetto alla testata della tela (niente facce complanari).
+      const casZ = new THREE.BoxGeometry(armLen + 0.14, 0.22, 0.22);
+      casZ.translate(TOWER_HALF - armLen * 0.5 + 0.09, 0.02, TOWER_HALF + 0.08);
       parts.push(casZ);
 
-      const casX = new THREE.BoxGeometry(0.22, 0.22, armLen + 0.16);
-      casX.translate(TOWER_HALF + 0.08, 0.02, TOWER_HALF - armLen * 0.5 + 0.08);
+      const casX = new THREE.BoxGeometry(0.22, 0.22, armLen + 0.14);
+      casX.translate(TOWER_HALF + 0.08, 0.02, TOWER_HALF - armLen * 0.5 + 0.09);
       parts.push(casX);
 
       // Rulli frontali lungo i due bordi esterni
@@ -498,12 +510,16 @@ export class PlatformManager {
     if (!this.geoCache[key]) {
       const span = armLen + depth;
       const parts = [];
-      const barZ = new THREE.BoxGeometry(span + 0.04, 0.06, 0.08);
-      barZ.translate(TOWER_HALF + (depth - armLen) * 0.5, -0.04, TOWER_HALF + depth + 0.04);
+      // I rulli (getCornerAwningMetalGeo) arrivano a depth + 0,09 dal muro: barra e denti stanno
+      // interamente davanti, con la faccia posteriore a 0,012 m dal rullo (barra larga quanto il rullo
+      // senza il +0,04, quindi nessun fianco complanare).
+      const zr = depth + 0.09 + 0.012;
+      const barZ = new THREE.BoxGeometry(span, 0.06, 0.08);
+      barZ.translate(TOWER_HALF + (depth - armLen) * 0.5, -0.04, TOWER_HALF + zr + 0.04);
       parts.push(barZ);
 
-      const barX = new THREE.BoxGeometry(0.08, 0.06, span + 0.04);
-      barX.translate(TOWER_HALF + depth + 0.04, -0.04, TOWER_HALF + (depth - armLen) * 0.5);
+      const barX = new THREE.BoxGeometry(0.08, 0.06, span);
+      barX.translate(TOWER_HALF + zr + 0.04, -0.04, TOWER_HALF + (depth - armLen) * 0.5);
       parts.push(barX);
 
       const teeth = Math.max(4, Math.floor(span / 0.35));
@@ -511,11 +527,11 @@ export class PlatformManager {
       for (let i = 0; i < teeth; i++) {
         const off = -span * 0.45 + tw * (i + 0.5);
         const tZ = new THREE.BoxGeometry(tw * 0.65, 0.09, 0.07);
-        tZ.translate(TOWER_HALF + (depth - armLen) * 0.5 + off, -0.1, TOWER_HALF + depth + 0.04);
+        tZ.translate(TOWER_HALF + (depth - armLen) * 0.5 + off, -0.1, TOWER_HALF + zr + 0.035);
         parts.push(tZ);
 
         const tX = new THREE.BoxGeometry(0.07, 0.09, tw * 0.65);
-        tX.translate(TOWER_HALF + depth + 0.04, -0.1, TOWER_HALF + (depth - armLen) * 0.5 + off);
+        tX.translate(TOWER_HALF + zr + 0.035, -0.1, TOWER_HALF + (depth - armLen) * 0.5 + off);
         parts.push(tX);
       }
 
@@ -782,14 +798,27 @@ export class PlatformManager {
     return this.geoCache[key];
   }
 
-  getCornerSlabGeo(armLen, depth, thickness) {
-    const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}`;
+  getCornerSlabGeo(armLen, depth, thickness, orientaRighe = false) {
+    const key = `cslab_${armLen.toFixed(2)}_${depth.toFixed(2)}_${thickness.toFixed(2)}${orientaRighe ? '_r' : ''}`;
     if (!this.geoCache[key]) {
       const span = armLen + depth;
       const armZ = new THREE.BoxGeometry(span, thickness, depth);
       armZ.translate(TOWER_HALF + (depth - armLen) * 0.5, 0, TOWER_HALF + depth * 0.5);
       const armX = new THREE.BoxGeometry(depth, thickness, armLen);
       armX.translate(TOWER_HALF + depth * 0.5, 0, TOWER_HALF - armLen * 0.5);
+      if (orientaRighe) {
+        // Tela d'angolo: sul braccio X le righe corrono dal muro verso l'esterno (come sul braccio Z)
+        // e hanno la stessa larghezza (u normalizzato sullo stesso span).
+        const pos = armX.attributes.position;
+        const nor = armX.attributes.normal;
+        const uv = armX.attributes.uv;
+        const zMin = TOWER_HALF - armLen;
+        for (let i = 0; i < uv.count; i++) {
+          if (Math.abs(nor.getZ(i)) < 0.5) uv.setX(i, (pos.getZ(i) - zMin) / span);
+          if (Math.abs(nor.getY(i)) > 0.5) uv.setY(i, 1 - (pos.getX(i) - TOWER_HALF) / depth);
+        }
+        uv.needsUpdate = true;
+      }
       const merged = mergeGeometries([armZ, armX], false);
       armZ.dispose();
       armX.dispose();
@@ -870,13 +899,14 @@ export class PlatformManager {
       }
 
       // Accento: 8. Gronda
-      const gronda = new THREE.BoxGeometry(width + RIFUGIO_SBALZO_TETTO + 0.06, 0.1, 0.1);
+      // (fronte a roofD/2 + 0,14: 0,01 m oltre i dentini del tetto, che arrivano a +0,13)
+      const gronda = new THREE.BoxGeometry(width + RIFUGIO_SBALZO_TETTO + 0.06, 0.1, 0.12);
       gronda.translate(0, T - 0.02, roofD * 0.5 + 0.08);
       accentParts.push(gronda);
 
-      // 9. Colmo
+      // 9. Colmo (alzato di 0,015 m: la sommità non coincide più con la falda inclinata)
       const colmo = new THREE.BoxGeometry(width + RIFUGIO_SBALZO_TETTO + 0.04, 0.08, 0.12);
-      colmo.translate(0, T + 0.22, -0.55);
+      colmo.translate(0, T + 0.235, -0.55);
       accentParts.push(colmo);
 
       // 10. Filo della lastra
@@ -907,9 +937,10 @@ export class PlatformManager {
           accentParts.push(ember);
         } else if (biomeId === 'awnings') {
           for (const sx of [-0.9, 0, 0.9]) {
-            const stripe = new THREE.BoxGeometry(0.28, 0.21, roofD + 0.01);
+            // Più lunga e più alta della falda (0,02 m per lato): nessuna faccia complanare
+            const stripe = new THREE.BoxGeometry(0.28, 0.24, roofD + 0.04);
             stripe.rotateX(0.1);
-            stripe.translate(sx, T + 0.11, 0.05);
+            stripe.translate(sx, T + 0.1, 0.05);
             accentParts.push(stripe);
           }
         } else if (biomeId === 'industrial') {
@@ -954,8 +985,9 @@ export class PlatformManager {
 
       const maxX = width * 0.5 + RIFUGIO_SBALZO_TETTO * 0.5 - 0.05;
       for (let x = -maxX + 0.2; x <= maxX - 0.1; x += 0.4) {
-        const dente = new THREE.BoxGeometry(0.24, 0.18, 0.06);
-        dente.translate(x, T - 0.16, roofD * 0.5 + 0.1);
+        // Sommità a T-0,05: dentro la gronda (T-0,07..T+0,03), non a filo del suo fondo
+        const dente = new THREE.BoxGeometry(0.24, 0.2, 0.06);
+        dente.translate(x, T - 0.15, roofD * 0.5 + 0.1);
         roofParts.push(dente);
       }
 
@@ -1064,6 +1096,14 @@ export class PlatformManager {
       this.fragileTexCache[biomeId] = createFragileSlabTexture(biomeId);
     }
     return this.fragileTexCache[biomeId];
+  }
+
+  // Materiale a tinta unita (colore della riga scura) per barra e denti della mantovana:
+  // niente texture a righe su pezzi da 20 cm (moiré). Una istanza per colore, in cache.
+  getMantovanaMat(colore) {
+    return this.getSharedMat(`awning_mantovana_${colore}`, () =>
+      this.makeMat({ color: new THREE.Color(colore), roughness: 0.55 })
+    );
   }
 
   getAwningTex(colorA, colorB = '#ffffff') {
@@ -1680,20 +1720,21 @@ export class PlatformManager {
     }
   }
 
-  buildCornerGeometry(group, { armLen, depth, thickness, mat, detailMat, metalMat, type, extra }) {
+  buildCornerGeometry(group, { armLen, depth, thickness, mat, detailMat, metalMat, mantMat, type, extra }) {
     if (type === 'awning') {
       const metalMesh = new THREE.Mesh(this.getCornerAwningMetalGeo(armLen, depth), metalMat);
       metalMesh.castShadow = true;
       metalMesh.receiveShadow = true;
       group.add(metalMesh);
 
-      const telaMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen, depth, 0.1), mat);
-      telaMesh.position.y = 0.08;
+      // Tela d'angolo a y 0,09 (spessore 0,1): sommità 0,14 = topOffset, fondo 0,04
+      const telaMesh = new THREE.Mesh(this.getCornerSlabGeo(armLen, depth, 0.1, true), mat);
+      telaMesh.position.y = CORNER_TELA_Y;
       telaMesh.castShadow = true;
       telaMesh.receiveShadow = true;
       group.add(telaMesh);
 
-      const mantovana = new THREE.Mesh(this.getCornerAwningScallopGeo(armLen, depth), mat);
+      const mantovana = new THREE.Mesh(this.getCornerAwningScallopGeo(armLen, depth), mantMat);
       mantovana.position.y = 0.1;
       group.add(mantovana);
 
@@ -1766,6 +1807,7 @@ export class PlatformManager {
       let mat;
       let detailMat = null;
       let metalMat = null;
+      let mantMat = null;
       if (type === 'awning') {
         const pal = getAwningPalette(resolvedBiomeId);
         mat = this.getSharedMat(`awning_tela_${resolvedBiomeId}`, () =>
@@ -1774,6 +1816,7 @@ export class PlatformManager {
         metalMat = this.getSharedMat(`awning_metal_${resolvedBiomeId}`, () =>
           this.makeMat({ color: pal.metal, roughness: 0.45, metalness: 0.35 })
         );
+        mantMat = this.getMantovanaMat(pal.stripeA);
         extra.phase = this.rng() * Math.PI * 2;
       } else if (type === 'fragile_awning') {
         const pal = getFragilePalette(resolvedBiomeId);
@@ -1841,6 +1884,7 @@ export class PlatformManager {
         mat,
         detailMat,
         metalMat,
+        mantMat,
         type,
         extra,
       });
@@ -2001,8 +2045,11 @@ export class PlatformManager {
         group.add(telaMesh);
 
         // Mantovana smerlata lungo il rullo frontale (stesso colore delle righe, non emissiva)
-        const mantovana = new THREE.Mesh(this.getAwningScallopGeo(width, depth), tentMat);
-        mantovana.position.set(0, 0.1, 0.02);
+        const mantovana = new THREE.Mesh(
+          this.getAwningScallopGeo(width, depth),
+          this.getMantovanaMat(pal.stripeA)
+        );
+        mantovana.position.set(0, 0.1, 0);
         group.add(mantovana);
 
         extra.telaMesh = telaMesh;
@@ -2206,7 +2253,7 @@ export class PlatformManager {
         }
         if (isReducedMotion()) awningSag *= 0.5;
       }
-      if (plat.telaMesh) plat.telaMesh.position.y = (plat.isCorner ? 0.08 : 0) + awningSag;
+      if (plat.telaMesh) plat.telaMesh.position.y = (plat.isCorner ? CORNER_TELA_Y : 0) + awningSag;
       if (plat.mantovana) plat.mantovana.position.y = 0.1 + (plat.mantovanaWave || 0) + awningSag;
     }
 
@@ -2407,7 +2454,8 @@ export class PlatformManager {
       player && player.alRiparo && player.lastLandedPlat?.isRest
         ? player.lastLandedPlat.refugeBiomeId || null
         : null;
-    for (const bId in REFUGE_THEMES) {
+    for (let k = 0; k < REFUGE_THEME_IDS.length; k++) {
+      const bId = REFUGE_THEME_IDS[k];
       const mat = this.matCache[`refuge_accent_${bId}`];
       if (!mat) continue;
       const target = bId === activeRefugeBiome ? 1 : 0;
@@ -2446,37 +2494,6 @@ export class PlatformManager {
       this.bersaglioMat.opacity = principiante ? 1.0 : 0.6;
       const offset = 0.68;
       let idx = 0;
-      const setFaceInstance = (sVal, yVal, scaleX) => {
-        const ws = wrapS(sVal);
-        const face = Math.floor(ws / FACE_WIDTH);
-        const local = ws - face * FACE_WIDTH;
-        const u = local - TOWER_HALF;
-        let bx = 0;
-        let bz = 0;
-        let rotY = 0;
-        if (face === 0) {
-          bx = u;
-          bz = TOWER_HALF + offset;
-          rotY = 0;
-        } else if (face === 1) {
-          bx = TOWER_HALF + offset;
-          bz = -u;
-          rotY = Math.PI / 2;
-        } else if (face === 2) {
-          bx = -u;
-          bz = -TOWER_HALF - offset;
-          rotY = Math.PI;
-        } else {
-          bx = -TOWER_HALF - offset;
-          bz = u;
-          rotY = -Math.PI / 2;
-        }
-        this._bersaglioDummy.position.set(bx, yVal, bz);
-        this._bersaglioDummy.rotation.set(0, rotY, 0);
-        this._bersaglioDummy.scale.set(scaleX, 1, 1.15);
-        this._bersaglioDummy.updateMatrix();
-        this.bersaglioMesh.setMatrixAt(idx++, this._bersaglioDummy.matrix);
-      };
 
       for (let i = 0; i < this.platforms.length && idx < 32; i++) {
         const p = this.platforms[i];
@@ -2488,8 +2505,8 @@ export class PlatformManager {
         const yPos = p.y + p.topOffset + 0.012;
         if (p.isCorner) {
           if (idx + 2 > 32) break;
-          setFaceInstance(p.s - r * 0.5, yPos, r);
-          setFaceInstance(p.s + r * 0.5, yPos, r);
+          idx = this.setFaceInstance(idx, p.s - r * 0.5, yPos, r, offset);
+          idx = this.setFaceInstance(idx, p.s + r * 0.5, yPos, r, offset);
         } else if (p.type === 'moving') {
           const tr = getPerimeterTransformInto(p.s, offset, this._bersaglioTr);
           this._bersaglioDummy.position.set(tr.x, yPos, tr.z);
@@ -2498,7 +2515,7 @@ export class PlatformManager {
           this._bersaglioDummy.updateMatrix();
           this.bersaglioMesh.setMatrixAt(idx++, this._bersaglioDummy.matrix);
         } else {
-          setFaceInstance(p.s, yPos, 2 * r);
+          idx = this.setFaceInstance(idx, p.s, yPos, 2 * r, offset);
         }
       }
       this.bersaglioMesh.count = idx;
@@ -2545,37 +2562,6 @@ export class PlatformManager {
         const camY = cullBelowY + 24;
         const wallOffset = 0.03;
         let wIdx = 0;
-        const setWallShadow = (sVal, yVal, scaleX) => {
-          const ws = wrapS(sVal);
-          const face = Math.floor(ws / FACE_WIDTH);
-          const local = ws - face * FACE_WIDTH;
-          const u = local - TOWER_HALF;
-          let wx = 0;
-          let wz = 0;
-          let rotY = 0;
-          if (face === 0) {
-            wx = u;
-            wz = TOWER_HALF + wallOffset;
-            rotY = 0;
-          } else if (face === 1) {
-            wx = TOWER_HALF + wallOffset;
-            wz = -u;
-            rotY = Math.PI / 2;
-          } else if (face === 2) {
-            wx = -u;
-            wz = -TOWER_HALF - wallOffset;
-            rotY = Math.PI;
-          } else {
-            wx = -TOWER_HALF - wallOffset;
-            wz = u;
-            rotY = -Math.PI / 2;
-          }
-          this._bersaglioDummy.position.set(wx, yVal, wz);
-          this._bersaglioDummy.rotation.set(0, rotY, 0);
-          this._bersaglioDummy.scale.set(scaleX, 0.55, 1);
-          this._bersaglioDummy.updateMatrix();
-          this.wallShadowMesh.setMatrixAt(wIdx++, this._bersaglioDummy.matrix);
-        };
 
         for (let i = 0; i < this.platforms.length && wIdx < 48; i++) {
           const p = this.platforms[i];
@@ -2584,8 +2570,8 @@ export class PlatformManager {
           const yPos = p.y - 0.12;
           if (p.isCorner) {
             if (wIdx + 2 > 48) break;
-            setWallShadow(p.s - p.halfWidth * 0.45, yPos, p.halfWidth * 0.9);
-            setWallShadow(p.s + p.halfWidth * 0.45, yPos, p.halfWidth * 0.9);
+            wIdx = this.setWallShadow(wIdx, p.s - p.halfWidth * 0.45, yPos, p.halfWidth * 0.9, wallOffset);
+            wIdx = this.setWallShadow(wIdx, p.s + p.halfWidth * 0.45, yPos, p.halfWidth * 0.9, wallOffset);
           } else if (p.type === 'moving') {
             const tr = getPerimeterTransformInto(p.s, wallOffset, this._bersaglioTr);
             this._bersaglioDummy.position.set(tr.x, yPos, tr.z);
@@ -2594,7 +2580,7 @@ export class PlatformManager {
             this._bersaglioDummy.updateMatrix();
             this.wallShadowMesh.setMatrixAt(wIdx++, this._bersaglioDummy.matrix);
           } else {
-            setWallShadow(p.s, yPos, p.width + 0.35);
+            wIdx = this.setWallShadow(wIdx, p.s, yPos, p.width + 0.35, wallOffset);
           }
         }
         this.wallShadowMesh.count = wIdx;
@@ -2605,6 +2591,74 @@ export class PlatformManager {
         this.wallShadowMesh.visible = false;
       }
     }
+  }
+
+  // Istanza della fascia perfetta sulla faccia della torre; restituisce l'indice successivo.
+  setFaceInstance(idx, sVal, yVal, scaleX, offset) {
+    const ws = wrapS(sVal);
+    const face = Math.floor(ws / FACE_WIDTH);
+    const local = ws - face * FACE_WIDTH;
+    const u = local - TOWER_HALF;
+    let bx = 0;
+    let bz = 0;
+    let rotY = 0;
+    if (face === 0) {
+      bx = u;
+      bz = TOWER_HALF + offset;
+      rotY = 0;
+    } else if (face === 1) {
+      bx = TOWER_HALF + offset;
+      bz = -u;
+      rotY = Math.PI / 2;
+    } else if (face === 2) {
+      bx = -u;
+      bz = -TOWER_HALF - offset;
+      rotY = Math.PI;
+    } else {
+      bx = -TOWER_HALF - offset;
+      bz = u;
+      rotY = -Math.PI / 2;
+    }
+    this._bersaglioDummy.position.set(bx, yVal, bz);
+    this._bersaglioDummy.rotation.set(0, rotY, 0);
+    this._bersaglioDummy.scale.set(scaleX, 1, 1.15);
+    this._bersaglioDummy.updateMatrix();
+    this.bersaglioMesh.setMatrixAt(idx, this._bersaglioDummy.matrix);
+    return idx + 1;
+  }
+
+  // Ombra di contatto sul muro; restituisce l'indice successivo.
+  setWallShadow(wIdx, sVal, yVal, scaleX, wallOffset) {
+    const ws = wrapS(sVal);
+    const face = Math.floor(ws / FACE_WIDTH);
+    const local = ws - face * FACE_WIDTH;
+    const u = local - TOWER_HALF;
+    let wx = 0;
+    let wz = 0;
+    let rotY = 0;
+    if (face === 0) {
+      wx = u;
+      wz = TOWER_HALF + wallOffset;
+      rotY = 0;
+    } else if (face === 1) {
+      wx = TOWER_HALF + wallOffset;
+      wz = -u;
+      rotY = Math.PI / 2;
+    } else if (face === 2) {
+      wx = -u;
+      wz = -TOWER_HALF - wallOffset;
+      rotY = Math.PI;
+    } else {
+      wx = -TOWER_HALF - wallOffset;
+      wz = u;
+      rotY = -Math.PI / 2;
+    }
+    this._bersaglioDummy.position.set(wx, yVal, wz);
+    this._bersaglioDummy.rotation.set(0, rotY, 0);
+    this._bersaglioDummy.scale.set(scaleX, 0.55, 1);
+    this._bersaglioDummy.updateMatrix();
+    this.wallShadowMesh.setMatrixAt(wIdx, this._bersaglioDummy.matrix);
+    return wIdx + 1;
   }
 
   setDebugShowRefugeZone(enabled) {

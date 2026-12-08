@@ -349,11 +349,9 @@ export function createFasciaPerfettaTexture() {
   ctx.fillRect(61, 0, 3, 16);
   ctx.fillStyle = '#fef08a';
   ctx.fillRect(31, 0, 2, 16);
+  // Mipmap e anisotropia come le altre texture (evita il crawling a distanza)
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return configurePixelTexture(tex);
 }
 
 export function createEmblemaRifugioTexture(colorblind = false) {
@@ -395,11 +393,9 @@ export function createEmblemaRifugioTexture(colorblind = false) {
   ctx.fillStyle = '#ffffff';
   ctx.fill();
 
+  // Mipmap e anisotropia come le altre texture; l'alphaTest 0,5 del materiale resta valido
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return configurePixelTexture(tex);
 }
 
 export function createLavaTexture() {
