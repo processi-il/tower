@@ -223,6 +223,7 @@ export class PlatformManager {
     this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
+    this.tendaInizialeFatta = false; // tenda garantita tra 14 e 22 m, una sola volta per torre
     this.nextId = 1;
     this.seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
     this.rng = mulberry32(this.seed);
@@ -1150,6 +1151,7 @@ export class PlatformManager {
     this.worldTime = 0;
     this.lastMainType = 'balcony';
     this.lastBlinkOffset = 0;
+    this.tendaInizialeFatta = false; // tenda garantita tra 14 e 22 m, una sola volta per torre
     this.nextId = 1;
     this.seed = seed >>> 0;
     this.isBeginner = Boolean(isBeginner);
@@ -1377,6 +1379,20 @@ export class PlatformManager {
     return null;
   }
 
+  // Adatta il tipo estratto alla fase di gioco: sotto i 15 m niente mobili; per i principianti
+  // solo balconi fino a 40 m e, da 40 a 60 m, solo balconi e tende (con le proporzioni del bioma).
+  tipoPerFase(type, biome) {
+    if (this.isBeginner && this.highestY < 40) return 'balcony';
+    if (this.isBeginner && this.highestY < 60) {
+      if (type === 'balcony' || type === 'awning') return type;
+      const wAwning = biome.weights.awning || 0.4;
+      const wBalcony = biome.weights.balcony || 0.4;
+      return this.rng() < wAwning / (wAwning + wBalcony) ? 'awning' : 'balcony';
+    }
+    if (this.highestY < 15 && type === 'moving') return 'balcony';
+    return type;
+  }
+
   ensureGeneratedUpTo(targetY, getBiomeFn) {
     while (this.highestY < targetY) {
       const nextHeightMeters = Math.max(0, Math.floor(this.highestY));
@@ -1409,11 +1425,7 @@ export class PlatformManager {
       }
 
       let type = pickWeightedType(biome.weights, this.rng);
-      if (this.isBeginner && this.highestY < 40) {
-        type = 'balcony';
-      } else if (this.highestY < 15 && type === 'moving') {
-        type = 'balcony';
-      }
+      type = this.tipoPerFase(type, biome);
       if (RISKY_TYPES.has(this.lastMainType) && RISKY_TYPES.has(type)) {
         const wBalcony = biome.weights.balcony || 0;
         const wAwning = biome.weights.awning || 0;
@@ -1438,16 +1450,38 @@ export class PlatformManager {
       if (isRest) {
         type = 'balcony';
       }
+      // Tenda garantita, dritta e facile, tra 14 e 22 m (vale anche per i principianti)
+      const tendaGarantita =
+        !isRest && !this.tendaInizialeFatta && nextY >= 14 && nextY <= 22;
+      if (tendaGarantita) {
+        type = 'awning';
+      } else if (
+        !isRest &&
+        !this.isBeginner &&
+        type === 'balcony' &&
+        this.highestY >= 12 &&
+        this.highestY < 40 &&
+        this.rng() < 0.12
+      ) {
+        // Da 12 m una piccola probabilità di tende anche nel bioma dei balconi
+        type = 'awning';
+      }
+      // Oltre 500 m le larghezze continuano a stringersi, fino a 700 m (balconi 1,65 → 1,30 m)
+      const ultraDiff = Math.max(0, Math.min(1, (this.highestY - 500) / 200));
       const minWidth = 1.45 - lateDiff * 0.15;
       const assistBonus = saveManager.data.settings.jumpAssist ? 0.35 : 0;
       const computeWidth = (restFlag, t) =>
         (restFlag
           ? 3.4
-          : this.isBeginner && this.highestY < 40
-            ? 2.8
+          : this.isBeginner && this.highestY < 60
+            ? 2.8 - 0.4 * Math.max(0, Math.min(1, (this.highestY - 40) / 20))
             : Math.max(
                 minWidth,
-                (t === 'balcony' ? 2.2 : 2.0) + earlyBonus - difficulty * 0.35 - lateDiff * 0.2
+                (t === 'balcony' ? 2.2 : 2.0) +
+                  earlyBonus -
+                  difficulty * 0.35 -
+                  lateDiff * 0.2 -
+                  ultraDiff * (t === 'balcony' ? 0.35 : 0.15)
               )) + (restFlag ? 0 : assistBonus);
       let width = computeWidth(isRest, type);
       let halfWidth = width * 0.5;
@@ -1475,7 +1509,7 @@ export class PlatformManager {
           return { sPos, corner: false, cIdx: 0 };
         }
 
-        if (type !== 'moving') {
+        if (type !== 'moving' && !tendaGarantita) {
           const nearestCorner = Math.round(sPos / FACE_WIDTH) % 4;
           const cornerS = nearestCorner * FACE_WIDTH;
           const distToCorner = Math.min(
@@ -1526,6 +1560,7 @@ export class PlatformManager {
             const cornerS = nearestCorner * FACE_WIDTH;
             const cornerHalf = Math.max(1.15, width * 0.72);
             if (
+              !tendaGarantita &&
               !this.hasAwningBelow(cornerS, candY) &&
               !(inRefugeExitBand && this.volumeRifugioOccupato(cornerS, candY, cornerHalf)) &&
               Math.abs(shortestSDiff(this.lastS, cornerS)) <=
@@ -1567,9 +1602,7 @@ export class PlatformManager {
           } else if (!isCheckpointRest) {
             isRest = false;
             this.nextRestY = nextY + 0.1;
-            type = pickWeightedType(biome.weights, this.rng);
-            if (this.isBeginner && this.highestY < 40) type = 'balcony';
-            else if (this.highestY < 15 && type === 'moving') type = 'balcony';
+            type = this.tipoPerFase(pickWeightedType(biome.weights, this.rng), biome);
             if (RISKY_TYPES.has(this.lastMainType) && RISKY_TYPES.has(type)) type = 'balcony';
             width = computeWidth(false, type);
             halfWidth = width * 0.5;
@@ -1599,7 +1632,10 @@ export class PlatformManager {
       let range = type === 'moving' ? 1.8 + this.rng() * 0.8 : 0;
 
       // Controllo spazioLibero con ripieghi orizzontali e verticali
-      const maxMainY = this.highestY + 2.9 * gravBoost;
+      // Salto massimo: 2,6 m (≈87% dell'apice) salvo dopo tenda/ventola, che lanciano più in alto.
+      // Con 2,9 l'uscita dal Rifugio (sommità a 0,2) arrivava al 95% dell'apice.
+      const rimbalzoAlto = this.lastMainType === 'awning' || this.lastMainType === 'fan';
+      const maxMainY = this.highestY + (rimbalzoAlto ? 2.9 : 2.6) * gravBoost;
       let placed = false;
       for (let vTry = 0; vTry < 5; vTry++) {
         const offsets = [0, dir * 2.5, -dir * 2.5, dir * 4.2];
@@ -1672,6 +1708,10 @@ export class PlatformManager {
         range,
         biomeId: biome.id,
       });
+      if (tendaGarantita) {
+        spawned.tendaIniziale = true;
+        this.tendaInizialeFatta = true;
+      }
       if (isRest) {
         this.ultimoRifugio = spawned;
         this.ultimoRifugioY = nextY;

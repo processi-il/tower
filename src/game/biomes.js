@@ -130,11 +130,16 @@ export const BIOMES = [
     wallColor: 0x291512,
     trimColor: 0xf97316,
     windowColor: 0xef4444,
+    // Oltre i 360 m la torre è infinita: il Vulcano riprende blink e vetro scivoloso
+    // (prendendo peso da tutti gli altri tipi) così la difficoltà non cala dopo la Tempesta,
+    // ma restano balconi tranquilli dove riprendere il ritmo.
     weights: {
-      balcony: 0.24,
-      moving: 0.28,
-      fragile_awning: 0.22,
-      fan: 0.26,
+      balcony: 0.14,
+      moving: 0.24,
+      fragile_awning: 0.18,
+      fan: 0.22,
+      blink: 0.12,
+      ice_glass: 0.1,
     },
   },
 ];
