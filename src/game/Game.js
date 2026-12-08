@@ -65,6 +65,12 @@ const CAMERA_PRESETS = {
   C: { raggio: 18.5, altezza: 5.5, mira: 2.4, fov: 52 },
 };
 
+function chiaveRecordPerModalita(gameMode) {
+  if (gameMode === 'suddendeath') return 'suddendeath';
+  if (gameMode === 'zen') return 'zen';
+  return 'normal';
+}
+
 const ADS_ENABLED = false;
 const CHECKPOINT_COST = 100;
 
@@ -260,6 +266,8 @@ export class Game {
     this.avvisoCorrentePrio = 0;
     this.streakSpawnTimer = 0;
     this.gameOverTimestamp = 0;
+    // Momento in cui compare la scheda di fine partita (blocco anti tocco accidentale)
+    this.schedaFinePartitaTs = 0;
     this.bestMeters = saveManager.data.best.normal?.meters || 0;
     this.gameMode = 'standard'; // 'standard' | 'suddendeath' | 'zen' | 'daily'
     this.forcedSeed = null;
@@ -715,9 +723,7 @@ export class Game {
   }
 
   getActiveBestKey() {
-    if (this.gameMode === 'suddendeath') return 'suddendeath';
-    if (this.gameMode === 'zen') return 'zen';
-    return 'normal';
+    return chiaveRecordPerModalita(this.gameMode);
   }
 
   getBestMeters() {
@@ -734,8 +740,7 @@ export class Game {
     return Math.floor(this.maxHeight) * 10 + this.comboBonus + this.runCoins * 5;
   }
 
-  setBestMeters(meters, score = 0) {
-    const key = this.getActiveBestKey();
+  setBestMeters(meters, score = 0, key = this.getActiveBestKey()) {
     if (!saveManager.data.best[key]) saveManager.data.best[key] = { meters: 0, score: 0 };
     if (meters > saveManager.data.best[key].meters) {
       saveManager.data.best[key].meters = meters;
@@ -892,6 +897,73 @@ export class Game {
       this.ui.pauseOverlay.classList.remove('hidden');
       openDialogFocus(this.ui.pauseOverlay, this.ui.pauseOverlay.querySelector('#resume-btn'));
     }
+    this.salvaPartitaSospesa();
+  }
+
+  // Scrive i progressi della partita in corso: se il sistema chiude l'app non si perdono
+  salvaPartitaSospesa() {
+    if (this.isDebugRun) return;
+    if (this.state !== 'playing' && this.state !== 'paused' && this.state !== 'countdown') return;
+    const meters = Math.floor(this.maxHeight);
+    const durationSec = (performance.now() - this.runStartTime) / 1000;
+    if (meters < 10 && durationSec < 10) return; // partita a vuoto: niente da recuperare
+    saveManager.data.pendingRun = {
+      meters,
+      coins: this.runCoins,
+      maxCombo: this.maxCombo,
+      mode: this.gameMode,
+      durationSec,
+      ts: Date.now(),
+      score: this.getCurrentScore() * (this.gameMode === 'suddendeath' ? 2 : 1),
+      perfectLandings: this.perfectLandings,
+      totalLandings: this.totalLandings,
+      cornerKicks: this.cornerKicksCount,
+      noHitMeters: this.hadHitThisRun ? this.noHitMeters : meters,
+      visitedBiomes: Array.from(this.visitedBiomes),
+    };
+    saveManager.save();
+  }
+
+  azzeraPartitaSospesa() {
+    if (!saveManager.data.pendingRun) return;
+    saveManager.data.pendingRun = null;
+    saveManager.save();
+  }
+
+  // All'avvio: registra la partita interrotta dalla chiusura dell'app (una sola volta).
+  // Ritorna { meters, coins } oppure null se non c'era nulla di recente da recuperare.
+  recuperaPartitaSospesa() {
+    const p = saveManager.data.pendingRun;
+    if (!p) return null;
+    // Azzerata subito (anche in memoria): una partita registrata non si registra due volte
+    saveManager.data.pendingRun = null;
+    const SETTE_GIORNI_MS = 7 * 24 * 60 * 60 * 1000;
+    const eta = Date.now() - (Number(p.ts) || 0);
+    const meters = Math.floor(Number(p.meters));
+    if (!Number.isFinite(meters) || meters < 0 || !(eta >= 0 && eta < SETTE_GIORNI_MS)) {
+      saveManager.save();
+      return null;
+    }
+    const gameMode = ['suddendeath', 'zen', 'daily'].includes(p.mode) ? p.mode : 'standard';
+    const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+    const r = {
+      meters,
+      score: num(p.score) || meters * 10,
+      coins: Math.floor(num(p.coins)),
+      maxCombo: Math.floor(num(p.maxCombo)),
+      perfectLandings: Math.floor(num(p.perfectLandings)),
+      totalLandings: Math.floor(num(p.totalLandings)),
+      cornerKicks: Math.floor(num(p.cornerKicks)),
+      noHitMeters: Math.floor(num(p.noHitMeters)),
+      visitedBiomes: Array.isArray(p.visitedBiomes) ? p.visitedBiomes : [],
+      durationSec: num(p.durationSec),
+      gameMode,
+      bestKey: chiaveRecordPerModalita(gameMode),
+      isDebugRun: false,
+    };
+    const res = this._registraProgressi(r, true);
+    saveManager.save();
+    return { meters, coins: res.bonusCoins };
   }
 
   resume() {
@@ -909,9 +981,14 @@ export class Game {
       this.ui.countdownBadge.textContent = String(Math.ceil(this.resumeCountdown));
       this.ui.countdownBadge.classList.remove('hidden');
     }
+    this.azzeraPartitaSospesa();
   }
 
   start(modeOverride = null, seedOverride = null) {
+    // Una partita lanciata dentro un'altra (es. "Rivedi tutorial" dalla pausa) registra quella in corso
+    if (this.state === 'playing' || this.state === 'paused' || this.state === 'countdown') {
+      this.finalizeAbandonedRun();
+    }
     resetDialogStack();
     sound.ensureContext();
     if (modeOverride) this.gameMode = modeOverride;
@@ -940,7 +1017,7 @@ export class Game {
       this.ui.gameShell.scrollLeft = 0;
       this.ui.gameShell.scrollTop = 0;
     }
-    markPlayedToday();
+    const serie = markPlayedToday();
     this.state = 'playing';
     this.collectibleManager.setFlagsVisible(true);
     this.resumeCountdown = 0;
@@ -949,6 +1026,17 @@ export class Game {
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
     if (this.ui.confettiLayer) this.ui.confettiLayer.classList.add('hidden');
     this.ui.hud.classList.remove('hidden');
+    if (serie && serie.bonus > 0) {
+      const giorni = `${serie.streak} ${serie.streak === 1 ? 'giorno' : 'giorni'}`;
+      this.notificaInPartita(
+        `Serie di ${giorni}`,
+        `+${serie.bonus} monete`,
+        1,
+        'avviso',
+        `Serie di ${giorni}: +${serie.bonus} monete`,
+        2000
+      );
+    }
     traccia('partita_inizio', {
       modalita: this.gameMode,
       numeroPartita: (saveManager.data.stats?.gamesPlayed || 0) + 1,
@@ -958,6 +1046,7 @@ export class Game {
 
   goToHome() {
     this.finalizeAbandonedRun();
+    this.azzeraPartitaSospesa();
     sound.setMusicState({ mode: 'home' });
     this.clearInputs();
     this.state = 'menu';
@@ -980,6 +1069,11 @@ export class Game {
     svuota();
   }
 
+  // Monete utilizzabili per continuare: salvadanaio + monete raccolte in questa partita
+  moneteDisponibiliPerContinuare() {
+    return getCoins() + this.runCoins;
+  }
+
   offerCheckpoint(title, desc, causa = 'caduta') {
     this.state = 'checkpoint_offer';
     this.pendingCheckpointReason = { title, desc, causa };
@@ -990,7 +1084,7 @@ export class Game {
       this.ui.checkpointTitle.textContent = `CONTINUA DA ${cpMeters} m?`;
     }
     if (this.ui.checkpointPayBtn) {
-      const canAfford = getCoins() >= CHECKPOINT_COST;
+      const canAfford = this.moneteDisponibiliPerContinuare() >= CHECKPOINT_COST;
       this.ui.checkpointPayBtn.disabled = !canAfford;
       this.ui.checkpointPayBtn.previousElementSibling?.classList.add('hidden');
       if (this.ui.checkpointCostLabel) {
@@ -1008,7 +1102,7 @@ export class Game {
 
   acceptCheckpointContinue() {
     if (this.state !== 'checkpoint_offer' || !this.lastCheckpoint) return;
-    if (getCoins() < CHECKPOINT_COST) return;
+    if (this.moneteDisponibiliPerContinuare() < CHECKPOINT_COST) return;
 
     const cpS = this.lastCheckpoint.s;
     const cpTopY = this.lastCheckpoint.y;
@@ -1020,7 +1114,11 @@ export class Game {
       return;
     }
 
-    if (!spendCoins(CHECKPOINT_COST)) return;
+    // Si pagano prima le monete della partita, poi il salvadanaio
+    const dallaPartita = Math.min(this.runCoins, CHECKPOINT_COST);
+    const dalSalvadanaio = CHECKPOINT_COST - dallaPartita;
+    if (dalSalvadanaio > 0 && !spendCoins(dalSalvadanaio)) return;
+    this.runCoins -= dallaPartita;
     traccia('continua', { offerta: true, accettata: true });
     this.state = 'playing';
     this.collectibleManager.setFlagsVisible(true);
@@ -1047,7 +1145,7 @@ export class Game {
     if (
       !this.checkpointUsed &&
       this.lastCheckpoint &&
-      getCoins() >= CHECKPOINT_COST &&
+      this.moneteDisponibiliPerContinuare() >= CHECKPOINT_COST &&
       this.gameMode !== 'suddendeath' &&
       this.gameMode !== 'zen' &&
       this.ui.checkpointOverlay
@@ -1075,12 +1173,96 @@ export class Game {
     sound.gameOver();
   }
 
+  // Fotografia della partita in corso: contiene tutto ciò che serve a registrarla (anche dopo un riavvio)
+  _istantaneaPartita() {
+    return {
+      meters: Math.floor(this.maxHeight),
+      score: this.getCurrentScore() * (this.gameMode === 'suddendeath' ? 2 : 1),
+      coins: this.runCoins,
+      maxCombo: this.maxCombo,
+      perfectLandings: this.perfectLandings,
+      totalLandings: this.totalLandings,
+      cornerKicks: this.cornerKicksCount,
+      noHitMeters: this.hadHitThisRun ? this.noHitMeters : Math.floor(this.maxHeight),
+      visitedBiomes: Array.from(this.visitedBiomes),
+      durationSec: (performance.now() - this.runStartTime) / 1000,
+      gameMode: this.gameMode,
+      bestKey: this.getActiveBestKey(),
+      isDebugRun: this.isDebugRun,
+    };
+  }
+
+  // Logica unica di registrazione (record, monete, bauli, missioni, statistiche): usata da
+  // commitRunProgress (fine/abbandono) e da recuperaPartitaSospesa (chiusura forzata dell'app).
+  _registraProgressi(r, abandoned) {
+    const chiave = r.bestKey;
+    const prevBestMeters = saveManager.data.best[chiave]?.meters || 0;
+    const prevBestScore = saveManager.data.best[chiave]?.score || 0;
+
+    let bonusCoins = 0;
+    if (!r.isDebugRun) {
+      bonusCoins = Math.round(r.coins * getCoinBonusMultiplier());
+      if (r.gameMode === 'zen') {
+        bonusCoins = Math.round(bonusCoins * 0.25);
+      }
+      if (bonusCoins > 0) addCoins(bonusCoins);
+    }
+
+    if (!r.isDebugRun && (r.meters > prevBestMeters || r.score > prevBestScore)) {
+      this.setBestMeters(Math.max(r.meters, prevBestMeters), Math.max(r.score, prevBestScore), chiave);
+    }
+
+    // Partita a vuoto (abbandonata subito): non conta per missioni, traguardi e statistiche
+    const aVuoto = abandoned && r.durationSec < 10 && r.meters < 10;
+    const progressRes = aVuoto
+      ? { completedMissions: [], unlockedAchievements: [] }
+      : recordRunProgress({
+          meters: r.meters,
+          score: r.score,
+          coins: r.coins,
+          maxCombo: r.maxCombo,
+          perfectLandings: r.perfectLandings,
+          totalLandings: r.totalLandings,
+          cornerKicks: r.cornerKicks,
+          noHitMeters: r.noHitMeters,
+          visitedBiomes: r.visitedBiomes,
+          durationSec: r.durationSec,
+          mode: chiave,
+          gameMode: r.gameMode,
+          isDebugRun: r.isDebugRun,
+        });
+
+    let chestProgress = null;
+    const awardedChests = [];
+    if (!r.isDebugRun && r.gameMode !== 'zen') {
+      chestProgress = addUnlockMeters(r.meters);
+      const msAwards = checkAndAwardHeightMilestones(chiave, r.meters);
+      awardedChests.push(...msAwards);
+
+      // Un baule al giorno (chestAwardedDate); il punteggio ufficiale resta il primo tentativo
+      if (r.gameMode === 'daily' && r.meters >= 60) {
+        const today = getTodayKey(0);
+        const dc = saveManager.data.dailyChallenge;
+        if (dc.chestAwardedDate !== today) {
+          dc.chestAwardedDate = today;
+          saveManager.save();
+          const res = awardChest('argento');
+          if (res) awardedChests.push(res);
+        }
+      }
+    }
+    return { prevBestMeters, bonusCoins, progressRes, chestProgress, awardedChests };
+  }
+
   commitRunProgress(abandoned = false) {
-    const meters = Math.floor(this.maxHeight);
-    const mult = this.gameMode === 'suddendeath' ? 2 : 1;
-    const totalScore = this.getCurrentScore() * mult;
-    const prevBestMeters = this.getBestMeters();
-    const durationSec = (performance.now() - this.runStartTime) / 1000;
+    const r = this._istantaneaPartita();
+    const meters = r.meters;
+    const totalScore = r.score;
+    const durationSec = r.durationSec;
+
+    // La partita sta per essere registrata: da qui in poi non deve più risultare sospesa
+    const eraSospesa = Boolean(saveManager.data.pendingRun);
+    saveManager.data.pendingRun = null;
 
     if (abandoned && durationSec < 5 && this.consumedPendingBoosts) {
       const ch = ensureChestState();
@@ -1097,53 +1279,9 @@ export class Game {
       if (refunded) saveManager.save();
     }
 
-    let bonusCoins = 0;
-    if (!this.isDebugRun) {
-      bonusCoins = Math.round(this.runCoins * getCoinBonusMultiplier());
-      if (this.gameMode === 'zen') {
-        bonusCoins = Math.round(bonusCoins * 0.25);
-      }
-      if (bonusCoins > 0) addCoins(bonusCoins);
-    }
-
-    if (!this.isDebugRun && (meters > prevBestMeters || totalScore > this.getBestScore())) {
-      this.setBestMeters(Math.max(meters, prevBestMeters), Math.max(totalScore, this.getBestScore()));
-    }
-
-    const progressRes = recordRunProgress({
-      meters,
-      score: totalScore,
-      coins: this.runCoins,
-      maxCombo: this.maxCombo,
-      perfectLandings: this.perfectLandings,
-      totalLandings: this.totalLandings,
-      cornerKicks: this.cornerKicksCount,
-      noHitMeters: this.hadHitThisRun ? this.noHitMeters : meters,
-      visitedBiomes: Array.from(this.visitedBiomes),
-      durationSec,
-      mode: this.getActiveBestKey(),
-      gameMode: this.gameMode,
-      isDebugRun: this.isDebugRun,
-    });
-
-    let chestProgress = null;
-    const awardedChests = [];
-    if (!this.isDebugRun && this.gameMode !== 'zen') {
-      chestProgress = addUnlockMeters(meters);
-      const msAwards = checkAndAwardHeightMilestones(this.getActiveBestKey(), meters);
-      awardedChests.push(...msAwards);
-
-      if (this.gameMode === 'daily' && meters >= 60) {
-        const today = getTodayKey(0);
-        const dc = saveManager.data.dailyChallenge;
-        if (!dc.officialPlayed && dc.chestAwardedDate !== today) {
-          dc.chestAwardedDate = today;
-          saveManager.save();
-          const res = awardChest('argento');
-          if (res) awardedChests.push(res);
-        }
-      }
-    }
+    const { prevBestMeters, bonusCoins, progressRes, chestProgress, awardedChests } =
+      this._registraProgressi(r, abandoned);
+    if (eraSospesa) saveManager.save();
 
     if (typeof this.onRunFinished === 'function') {
       this.onRunFinished({
@@ -1204,15 +1342,19 @@ export class Game {
     }
     this.lastDeathCause = 'abbandono';
     this.commitRunProgress(true);
+    this.azzeraPartitaSospesa();
     this.state = 'menu';
   }
 
   finishGameOver(title, desc) {
     this.state = 'gameover';
-    this.gameOverTimestamp = performance.now();
+    // Blocco anti tocco accidentale di 300 ms da quando la scheda compare (Invio qui, RIPROVA in
+    // main.js). gameOverTimestamp resta il momento della morte, usato dalla telemetria.
+    this.schedaFinePartitaTs = performance.now();
     this.clearInputs();
     const { meters, totalScore, prevBestMeters, bonusCoins, progressRes, awardedChests } =
       this.commitRunProgress(false);
+    this.azzeraPartitaSospesa();
     const isNewRecord = !this.isDebugRun && prevBestMeters > 0 && meters > prevBestMeters;
     const hasChest = (awardedChests && awardedChests.length > 0) || Boolean(this.collectedTowerChest);
     const hasProgress =
@@ -1281,7 +1423,15 @@ export class Game {
       this.ui.finalCoinsRow.innerHTML = `${icon('coin')} <span>+${bonusCoins}</span>`;
     }
     if (this.ui.finalMissionsSummary) {
-      const mItems = (saveManager.data.missions?.items || []).slice(0, 2);
+      // Fino a 3 missioni non ritirate: prima le completate in questa partita, poi le più avanzate
+      const completate = progressRes?.completedMissions || [];
+      const pctMissione = (m) => Math.min(100, Math.round((m.progress / m.target) * 100));
+      const mItems = (saveManager.data.missions?.items || [])
+        .filter((m) => !m.claimed)
+        .map((m) => ({ m, nuova: completate.some((c) => c.id === m.id) ? 1 : 0 }))
+        .sort((a, b) => b.nuova - a.nuova || pctMissione(b.m) - pctMissione(a.m))
+        .slice(0, 3)
+        .map((x) => x.m);
       this.ui.finalMissionsSummary.innerHTML = mItems
         .map((m) => {
           const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
@@ -1355,7 +1505,8 @@ export class Game {
     document.addEventListener('visibilitychange', () => {
       this.clearInputs();
       if (document.hidden) {
-        if (this.state === 'playing') this.pause();
+        if (this.state === 'playing' || this.state === 'countdown') this.pause();
+        else if (this.state === 'paused') this.salvaPartitaSospesa();
         sound.suspend();
       } else {
         sound.resume();
@@ -1385,10 +1536,15 @@ export class Game {
       if (e.code === 'ArrowRight' || e.code === 'KeyD') this.input.right = true;
       if (e.code === 'Enter' && (this.state === 'menu' || this.state === 'gameover')) {
         if (e.target && e.target.tagName === 'BUTTON') return;
-        if (this.state === 'gameover' && performance.now() - this.gameOverTimestamp < 600) {
+        if (this.state === 'gameover' && performance.now() - this.schedaFinePartitaTs < 300) {
           return;
         }
-        this.start();
+        // Nella sfida del giorno si riparte con lo stesso seed (come RIPROVA)
+        if (this.gameMode === 'daily') {
+          this.start('daily', dateToSeed('daily_' + getTodayKey(0)));
+        } else {
+          this.start();
+        }
       }
     });
 
@@ -2079,6 +2235,10 @@ export class Game {
                   const multFuriaCombo = varianti.furia && this.furiaAttiva ? 2 : 1;
                   this.comboBonus += 15 * this.combo * multFuriaCombo;
                   this.particleManager.spawnLandingDust(p.s, platTop, 'perfect');
+                  const stileEquipaggiato = saveManager.data.collection.equippedLanding || 'dust';
+                  if (stileEquipaggiato !== 'dust') {
+                    this.particleManager.spawnLandingDust(p.s, platTop, stileEquipaggiato);
+                  }
                   this.particleManager.spawnBounceRing(p.s, platTop, 0xfacc15);
                   sound.perfectNote(this.combo, currentBiome.id);
                   if (appenaAttivataFuria || this.combo >= 2) {
@@ -2835,7 +2995,24 @@ export class Game {
         this.lastCheckpoint = picked.checkpoint;
         sound.checkpointReached();
         const cpMeters = Math.max(50, Math.round(picked.checkpoint.y / 50) * 50);
-        this.notificaInPartita('Checkpoint', `${cpMeters} m!`, 3, 'avviso', `Checkpoint ${cpMeters} m!`, 1500);
+        const record = this.getBestMeters();
+        const oltreRecord = record > 0 && picked.checkpoint.y > record;
+        this.notificaInPartita(
+          'Checkpoint',
+          oltreRecord ? `${cpMeters} m - Oltre il record!` : `${cpMeters} m!`,
+          3,
+          'avviso',
+          oltreRecord ? `Checkpoint ${cpMeters} m - Oltre il record!` : `Checkpoint ${cpMeters} m!`,
+          1500
+        );
+        // Premio: 5 monete a ventaglio attorno al giocatore e una leggera scossa
+        for (let i = 0; i < 5; i++) {
+          this.collectibleManager.spawnCoin(
+            this.player.s + (i - 2) * 0.55,
+            this.player.y + 0.6 + (i === 2 ? 0.5 : 0.15)
+          );
+        }
+        this.triggerShake(0.12, 0.15);
       }
       if (picked.towerChestSpotted) {
         sound.chestSpotted();
@@ -2850,11 +3027,22 @@ export class Game {
       }
       if (picked.towerChest) {
         this.collectedTowerChest = picked.towerChest;
+        let esitoBaule = null;
         if (!this.isDebugRun && this.gameMode !== 'zen') {
-          awardChest(picked.towerChest);
+          esitoBaule = awardChest(picked.towerChest);
         }
         sound.chestCollected();
-        if (typeof this.onTowerChestCollected === 'function') {
+        if (esitoBaule && esitoBaule.status === 'converted') {
+          // Bauli pieni: il baule è diventato monete, lo si dice (non "Baule trovato!")
+          this.notificaInPartita(
+            'Bauli pieni',
+            `+${esitoBaule.coins} monete`,
+            1,
+            'avviso',
+            `Bauli pieni: +${esitoBaule.coins} monete`,
+            1800
+          );
+        } else if (typeof this.onTowerChestCollected === 'function') {
           this.onTowerChestCollected(picked.towerChest, CHEST_TYPES[picked.towerChest]?.shortName || 'Baule');
         }
       }

@@ -567,7 +567,7 @@ ui.homeTapZone?.addEventListener('keydown', (e) => {
 });
 
 ui.retryBtn?.addEventListener('click', () => {
-  if (performance.now() - game.gameOverTimestamp < 600) return;
+  if (performance.now() - (game.schedaFinePartitaTs || 0) < 300) return;
   traccia('riprova', {
     da: 'scheda',
     msDallaMorte: Math.max(0, Math.round(performance.now() - (game.gameOverTimestamp || performance.now()))),
