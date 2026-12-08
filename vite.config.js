@@ -7,6 +7,8 @@ export default defineConfig({
   base: './',
   define: {
     __VERSIONE__: JSON.stringify(pkg.version),
+    // Identificativo della build: entra nell'indirizzo del service worker e nel nome della cache
+    __BUILD__: JSON.stringify(Date.now().toString(36)),
   },
   build: {
     rollupOptions: {

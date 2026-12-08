@@ -46,6 +46,7 @@ export default [
         ArrayBuffer: 'readonly',
         fetch: 'readonly',
         __VERSIONE__: 'readonly',
+        __BUILD__: 'readonly',
       },
     },
     rules: {
