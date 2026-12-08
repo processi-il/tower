@@ -67,7 +67,6 @@ function defaultSaveData() {
       equippedTrail: 'none',
       unlockedLandings: ['dust'],
       equippedLanding: 'dust',
-      tempSkin: null, // { id, expiresAt }
     },
     missions: {
       lastDate: '',
@@ -76,6 +75,8 @@ function defaultSaveData() {
       chestClaimedDate: '',
       streak: 0,
       lastPlayDate: '',
+      seenDate: '', // ultimo giorno in cui il giocatore ha visto le missioni (pallino novità)
+      ultimoRitiroAutomatico: null, // { monete, baule } al cambio di giorno
     },
     dailyChallenge: {
       lastDate: '',
@@ -111,7 +112,9 @@ function defaultSaveData() {
       opened: { legno: 0, argento: 0, oro: 0, cristallo: 0 },
       nextId: 1,
       pendingBoosts: { shield: 0, magnet: 0 },
+      sinceLegendary: 0, // Oro/Cristallo aperti senza leggendario (garanzia al 6°)
     },
+    pendingRun: null, // partita interrotta da recuperare (usata da Game.js)
     leaderboard: {
       normal: [],
       suddendeath: [],
@@ -241,6 +244,13 @@ class SaveManager {
         needsPersist = true;
       }
     } catch {
+      // Salvataggio illeggibile o migrazione fallita: conserva la copia grezza prima di riscrivere
+      try {
+        const grezzo = localStorage.getItem(SAVE_KEY);
+        if (grezzo) localStorage.setItem(SAVE_KEY + '_corrotto', grezzo);
+      } catch {
+        // Ignora errori localStorage
+      }
       migrateLegacyKeys(base);
       needsPersist = true;
     }
@@ -268,13 +278,21 @@ class SaveManager {
   saveRaw(obj) {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(obj));
+      return true;
     } catch {
-      // Ignora quota exceeded
+      // Quota esaurita o storage non disponibile: avvisa una sola volta per sessione
+      if (!this.salvataggioFallitoNotificato) {
+        this.salvataggioFallitoNotificato = true;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('tower:salvataggio-fallito'));
+        }
+      }
+      return false;
     }
   }
 
   save() {
-    this.saveRaw(this.data);
+    return this.saveRaw(this.data);
   }
 }
 
