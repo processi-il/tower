@@ -110,18 +110,30 @@
         <!-- Schermata Home (trasparente sulla torre 3D) -->
         <div id="home-screen" class="home-screen hidden">
           <div class="home-topbar">
-            <div class="home-logo">TOWER CLIMB</div>
+            <button id="home-streak-btn" class="home-streak" type="button">
+              <span class="home-streak-ico" data-ico="fiamma"></span>
+              <span class="home-streak-txt"><b id="home-streak-num">0</b><small id="home-streak-label">giorni di fila</small></span>
+            </button>
             <div class="home-topbar-right">
-              <div id="menu-coins-pill" class="coins-pill"></div>
+              <button id="menu-coins-pill" class="coins-pill" type="button" aria-label="Monete: apri Potenzia"></button>
               <button id="home-settings-btn" class="icon-pill-btn" aria-label="Impostazioni"></button>
             </div>
           </div>
 
-          <div id="home-tap-zone" class="home-tap-zone" role="button" tabindex="0" aria-label="Inizia partita">
-            <div id="home-best-label" class="home-best-label">RECORD 0 m</div>
-            <div id="home-next-goal" class="home-next-goal"></div>
-            <div id="home-tap-prompt" class="home-tap-prompt">TOCCA PER GIOCARE</div>
+          <div class="home-record">
+            <div id="home-best-mode" class="home-best-mode">Record · Normale</div>
+            <div id="home-best-label" class="home-best-label">0<span> m</span></div>
           </div>
+
+          <!-- Colonna laterale: Sfida del giorno -->
+          <div class="home-rail">
+            <button id="home-daily-btn" class="home-rail-btn" type="button" aria-label="Sfida del giorno">
+              <span class="home-rail-ico"><span data-ico="calendar"></span><span id="home-daily-ribbon" class="home-rail-ribbon hidden">NUOVA</span></span>
+              <span class="home-rail-label">Sfida</span>
+            </button>
+          </div>
+
+          <div id="home-tap-zone" class="home-tap-zone" role="button" tabindex="0" aria-label="Inizia partita"></div>
 
           <!-- Popup ritorno (baule / premi pronti) -->
           <button id="welcome-popup" class="welcome-popup hidden" type="button"></button>
@@ -136,40 +148,46 @@
           </div>
 
           <div class="home-bottom">
-            <!-- Selettore modalità compatto con frecce/swipe -->
-            <div id="home-mode-pill" class="mode-pill">
-              <button id="mode-prev-btn" class="mode-arrow-btn" aria-label="Modalità precedente"></button>
-              <span id="home-mode-label" class="mode-pill-label">Normale</span>
-              <button id="mode-next-btn" class="mode-arrow-btn" aria-label="Modalità successiva"></button>
-            </div>
-
-            <div id="home-mode-hint" class="mode-hint" aria-live="polite"></div>
+            <!-- Prossimo obiettivo: card toccabile -->
+            <button id="home-next-goal" class="home-goal hidden" type="button">
+              <span class="home-goal-ico" data-ico="target"></span>
+              <span class="home-goal-txt">
+                <b id="home-goal-title"></b>
+                <small id="home-goal-sub"></small>
+                <span id="home-goal-bar" class="home-goal-bar hidden"><i id="home-goal-fill"></i></span>
+              </span>
+              <span class="home-goal-arrow" data-ico="chevronRight"></span>
+            </button>
 
             <!-- Fila dei 4 slot bauli -->
             <div id="home-chests-row" class="home-chests-row" role="group" aria-label="Slot bauli"></div>
 
-            <!-- Barra navigazione in basso (5 voci) -->
+            <!-- Modalità: tre opzioni sempre visibili (anche swipe) -->
+            <div id="home-mode-pill" class="mode-seg" role="radiogroup" aria-label="Modalità di gioco"></div>
+            <div id="home-mode-hint" class="mode-hint" aria-live="polite"></div>
+
+            <button id="start-btn" class="home-play-btn" type="button">
+              <span class="home-play-ico" data-ico="play"></span>
+              <span>GIOCA</span>
+            </button>
+
+            <!-- Barra navigazione in basso (4 voci) -->
             <nav class="home-tabbar" aria-label="Menu principale">
               <button id="nav-wardrobe-btn" class="tab-btn">
                 <span class="tab-ico" data-ico="wardrobe"></span>
                 <span>Armadio</span>
               </button>
               <button id="nav-missions-btn" class="tab-btn">
-                <span class="tab-ico" data-ico="missions"></span>
+                <span class="tab-ico-wrap"><span class="tab-ico" data-ico="missions"></span><span id="missions-dot" class="tab-badge hidden">!</span></span>
                 <span>Missioni</span>
-                <span id="missions-dot" class="tab-badge hidden">!</span>
-              </button>
-              <button id="start-btn" class="tab-play-btn" aria-label="Gioca">
-                <span class="tab-ico" data-ico="play"></span>
-                <span>GIOCA</span>
               </button>
               <button id="nav-progress-btn" class="tab-btn">
                 <span class="tab-ico" data-ico="trophy"></span>
                 <span>Record</span>
               </button>
               <button id="nav-shop-btn" class="tab-btn">
-                <span class="tab-ico" data-ico="shop"></span>
-                <span>Negozio</span>
+                <span class="tab-ico" data-ico="zap"></span>
+                <span>Potenzia</span>
               </button>
             </nav>
           </div>

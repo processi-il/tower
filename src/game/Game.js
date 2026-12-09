@@ -3437,10 +3437,11 @@ export class Game {
       const camRadius = 21.5;
       this.camera.position.set(
         Math.sin(this.cameraAngle) * camRadius,
-        this.cameraY + 5.0,
+        this.cameraY + 3.2,
         Math.cos(this.cameraAngle) * camRadius
       );
-      this.camera.lookAt(0, this.cameraY + 1.0, 0);
+      // Mira sotto il personaggio: resta nel centro libero della Home, sopra bauli e GIOCA
+      this.camera.lookAt(0, this.cameraY - 2.2, 0);
       // L'ambiente si aggiorna solo nei frame che vengono disegnati (~30 FPS), con il tempo accumulato
       this._menuDtAmbiente = (this._menuDtAmbiente || 0) + dt;
       if (now - this._lastMenuRender >= 33) {

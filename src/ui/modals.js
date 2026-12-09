@@ -217,6 +217,13 @@ export class ModalManager {
     } else if (type === 'missions') {
       missioni.segnaMissioniViste?.();
       this.renderMissions();
+      if (subTab === 'sfida') {
+        // Aperto dal pulsante "Sfida" della Home: porta subito alla card della sfida
+        requestAnimationFrame(() => {
+          const card = this.bodyEl.querySelector('.daily-card');
+          if (card) this.bodyEl.scrollTop = Math.max(0, card.offsetTop - this.bodyEl.offsetTop - 16);
+        });
+      }
     } else if (type === 'progress') {
       this.renderProgress(subTab || 'achievements');
     } else if (type === 'settings') {

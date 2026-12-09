@@ -67,9 +67,16 @@ const ui = {
   a2hsInstallBtn: document.getElementById('a2hs-install-btn'),
   a2hsDismissBtn: document.getElementById('a2hs-dismiss-btn'),
   homeModePill: document.getElementById('home-mode-pill'),
-  modePrevBtn: document.getElementById('mode-prev-btn'),
-  modeNextBtn: document.getElementById('mode-next-btn'),
-  homeModeLabel: document.getElementById('home-mode-label'),
+  homeBestMode: document.getElementById('home-best-mode'),
+  homeStreakBtn: document.getElementById('home-streak-btn'),
+  homeStreakNum: document.getElementById('home-streak-num'),
+  homeStreakLabel: document.getElementById('home-streak-label'),
+  homeDailyBtn: document.getElementById('home-daily-btn'),
+  homeDailyRibbon: document.getElementById('home-daily-ribbon'),
+  homeGoalTitle: document.getElementById('home-goal-title'),
+  homeGoalSub: document.getElementById('home-goal-sub'),
+  homeGoalBar: document.getElementById('home-goal-bar'),
+  homeGoalFill: document.getElementById('home-goal-fill'),
   homeModeHint: document.getElementById('home-mode-hint'),
   homeNextGoal: document.getElementById('home-next-goal'),
   homeChestsRow: document.getElementById('home-chests-row'),
@@ -129,8 +136,6 @@ function injectIcons() {
   if (ui.minacciaDistanzaIco) ui.minacciaDistanzaIco.innerHTML = icon('fiamma');
   if (ui.pauseBtn) ui.pauseBtn.innerHTML = icon('pause');
   if (ui.homeSettingsBtn) ui.homeSettingsBtn.innerHTML = icon('settings');
-  if (ui.modePrevBtn) ui.modePrevBtn.innerHTML = icon('chevronLeft');
-  if (ui.modeNextBtn) ui.modeNextBtn.innerHTML = icon('chevronRight');
   if (ui.gameoverHomeBtn) ui.gameoverHomeBtn.innerHTML = icon('home');
 if (ui.rapidaHomeBtn) ui.rapidaHomeBtn.innerHTML = icon('home');
   if (ui.shareBtn) ui.shareBtn.innerHTML = icon('share');
@@ -245,12 +250,6 @@ document.body.classList.toggle('large-text', Boolean(saveManager.data.settings.l
 document.body.classList.toggle('large-hud', saveManager.data.settings.hudSize === 'large');
 document.body.classList.toggle('colorblind-mode', Boolean(saveManager.data.settings.colorblindMode));
 
-const isTouchDevice = 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0;
-const tapPromptEl = document.getElementById('home-tap-prompt');
-if (tapPromptEl && !isTouchDevice) {
-  tapPromptEl.textContent = 'CLICCA PER GIOCARE';
-}
-
 const tutorial = new TutorialOverlay(ui.tutorialOverlay);
 
 const GAME_MODES = [
@@ -274,20 +273,39 @@ let lastRunSummary = null;
 let welcomeShownThisSession = false;
 let missionsHighlightedOnce = false;
 
+// Tre opzioni sempre visibili: il markup si crea una volta, poi cambia solo la classe
+if (ui.homeModePill) {
+  ui.homeModePill.innerHTML = GAME_MODES.map(
+    (m, i) => `<button type="button" class="mode-seg-btn" role="radio" data-mode-idx="${i}">${m.label}</button>`
+  ).join('');
+}
+
+function aggiornaRecordHome() {
+  if (ui.homeBestMode) ui.homeBestMode.textContent = `Record · ${GAME_MODES[modeIndex].label}`;
+  if (ui.homeBestLabel) ui.homeBestLabel.innerHTML = `${fmt(game.getBestMeters())}<span> m</span>`;
+}
+
 function syncModePill() {
   const m = GAME_MODES[modeIndex];
   selectedGameMode = m.id;
   game.gameMode = m.id;
-  if (ui.homeModeLabel) ui.homeModeLabel.textContent = m.label;
+  ui.homeModePill?.querySelectorAll('.mode-seg-btn').forEach((btn, i) => {
+    const on = i === modeIndex;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-checked', String(on));
+  });
   if (ui.homeModeHint && ui.homeModeHint.textContent !== m.hint) ui.homeModeHint.textContent = m.hint;
-  if (ui.homeBestLabel) {
-    ui.homeBestLabel.textContent = `RECORD ${fmt(game.getBestMeters())} m`;
-  }
+  aggiornaRecordHome();
   game.updateRecordLine();
 }
 
 function cycleGameMode(dir) {
-  modeIndex = (modeIndex + dir + GAME_MODES.length) % GAME_MODES.length;
+  scegliModalita((modeIndex + dir + GAME_MODES.length) % GAME_MODES.length);
+}
+
+function scegliModalita(idx) {
+  if (idx === modeIndex) return;
+  modeIndex = idx;
   try {
     localStorage.setItem(CHIAVE_MODALITA, GAME_MODES[modeIndex].id);
   } catch {
@@ -297,8 +315,10 @@ function cycleGameMode(dir) {
   game.vibrate?.(10);
 }
 
-ui.modePrevBtn?.addEventListener('click', () => cycleGameMode(-1));
-ui.modeNextBtn?.addEventListener('click', () => cycleGameMode(1));
+ui.homeModePill?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-mode-idx]');
+  if (btn) scegliModalita(Number(btn.dataset.modeIdx));
+});
 
 // Swipe orizzontale sulla pillola modalità
 let modeSwipeX = null;
@@ -386,25 +406,38 @@ function renderHomeChests() {
   }
 }
 
-// Riga "prossimo obiettivo": baule in sblocco, poi missione più vicina, poi oggetto più economico
+// Card "prossimo obiettivo": baule pronto o in sblocco, poi missione più vicina, poi oggetto più economico.
+// Restituisce { titolo, dettaglio, pct (0-100 o null), azione } oppure null.
 function calcolaProssimoObiettivo() {
   const ch = ensureChestState();
-  const pronto = ch.slots.find((sl) => sl && isChestReady(sl));
-  if (pronto) {
-    const cfg = CHEST_TYPES[pronto.type] || CHEST_TYPES.legno;
-    return `Baule ${cfg.shortName} pronto: aprilo!`;
+  const idxPronto = ch.slots.findIndex((sl) => sl && isChestReady(sl));
+  if (idxPronto >= 0) {
+    const cfg = CHEST_TYPES[ch.slots[idxPronto].type] || CHEST_TYPES.legno;
+    return { titolo: `Baule ${cfg.shortName} pronto: aprilo!`, dettaglio: 'Un tocco e si apre', pct: null, azione: { tipo: 'apri', slot: idxPronto } };
   }
-  const insblocco = ch.slots.find((sl) => sl && sl.unlocking);
-  if (insblocco) {
-    const cfg = CHEST_TYPES[insblocco.type] || CHEST_TYPES.legno;
-    return `Baule ${cfg.shortName}: ${fmt(insblocco.unlockedMeters)}/${fmt(cfg.meters)} m`;
+  const idxSblocco = ch.slots.findIndex((sl) => sl && sl.unlocking);
+  if (idxSblocco >= 0) {
+    const sl = ch.slots[idxSblocco];
+    const cfg = CHEST_TYPES[sl.type] || CHEST_TYPES.legno;
+    const mancano = Math.max(0, cfg.meters - sl.unlockedMeters);
+    return {
+      titolo: `Baule ${cfg.shortName}: mancano ${fmt(mancano)} m`,
+      dettaglio: `${fmt(sl.unlockedMeters)} / ${fmt(cfg.meters)} m · si sblocca giocando`,
+      pct: Math.min(100, Math.round((sl.unlockedMeters / cfg.meters) * 100)),
+      azione: { tipo: 'baule', slot: idxSblocco },
+    };
   }
   const missioniAperte = (saveManager.data.missions?.items || []).filter(
     (m) => !m.claimed && m.progress < m.target
   );
   if (missioniAperte.length > 0) {
     const m = missioniAperte.reduce((a, b) => (b.progress / b.target > a.progress / a.target ? b : a));
-    return `Missione: ${m.title} (${fmt(m.progress)}/${fmt(m.target)})`;
+    return {
+      titolo: m.title,
+      dettaglio: `Missione · ${fmt(m.progress)} / ${fmt(m.target)}`,
+      pct: Math.min(100, Math.round((m.progress / m.target) * 100)),
+      azione: { tipo: 'missioni' },
+    };
   }
   const col = saveManager.data.collection;
   const candidati = [];
@@ -423,13 +456,64 @@ function calcolaProssimoObiettivo() {
     const c = getUpgradeCost(u);
     if (c !== null && c !== undefined) candidati.push({ nome: u.name, costo: c });
   }
-  if (candidati.length === 0) return '';
+  if (candidati.length === 0) return null;
   const piuEconomico = candidati.reduce((a, b) => (b.costo < a.costo ? b : a));
   const monete = getCoins();
   return monete >= piuEconomico.costo
-    ? `Puoi comprare ${piuEconomico.nome}`
-    : `Ti mancano ${fmt(piuEconomico.costo - monete)} monete per ${piuEconomico.nome}`;
+    ? { titolo: `Puoi comprare ${piuEconomico.nome}`, dettaglio: `${fmt(piuEconomico.costo)} monete`, pct: null, azione: { tipo: 'armadio' } }
+    : {
+        titolo: `Ti mancano ${fmt(piuEconomico.costo - monete)} monete`,
+        dettaglio: `per ${piuEconomico.nome}`,
+        pct: Math.min(100, Math.round((monete / piuEconomico.costo) * 100)),
+        azione: { tipo: 'armadio' },
+      };
 }
+
+let azioneObiettivo = null;
+function aggiornaObiettivoHome() {
+  if (!ui.homeNextGoal) return;
+  const ob = calcolaProssimoObiettivo();
+  azioneObiettivo = ob?.azione || null;
+  ui.homeNextGoal.classList.toggle('hidden', !ob);
+  if (!ob) return;
+  if (ui.homeGoalTitle.textContent !== ob.titolo) ui.homeGoalTitle.textContent = ob.titolo;
+  if (ui.homeGoalSub.textContent !== ob.dettaglio) ui.homeGoalSub.textContent = ob.dettaglio;
+  ui.homeGoalBar.classList.toggle('hidden', ob.pct === null);
+  if (ob.pct !== null) ui.homeGoalFill.style.width = `${ob.pct}%`;
+}
+
+ui.homeNextGoal?.addEventListener('click', () => {
+  const az = azioneObiettivo;
+  if (!az) return;
+  if (az.tipo === 'apri') openChestFlow(az.slot, false);
+  else if (az.tipo === 'baule') openModal('chest', az.slot);
+  else if (az.tipo === 'missioni') openModal('missions');
+  else if (az.tipo === 'armadio') openModal('wardrobe');
+});
+
+// Serie dei giorni: numero e invito a giocare se oggi non si è ancora giocato
+function aggiornaSerieHome() {
+  if (!ui.homeStreakBtn) return;
+  const mData = saveManager.data.missions;
+  const serie = mData.streak || 0;
+  const giocatoOggi = mData.lastPlayDate === getTodayKey(0);
+  const etichetta = serie === 0 ? 'inizia la serie' : giocatoOggi ? (serie === 1 ? 'giorno di fila' : 'giorni di fila') : 'gioca oggi!';
+  if (ui.homeStreakNum.textContent !== String(serie)) ui.homeStreakNum.textContent = String(serie);
+  if (ui.homeStreakLabel.textContent !== etichetta) ui.homeStreakLabel.textContent = etichetta;
+  ui.homeStreakBtn.classList.toggle('da-giocare', serie > 0 && !giocatoOggi);
+  ui.homeStreakBtn.setAttribute('aria-label', `Serie di ${serie} ${serie === 1 ? 'giorno' : 'giorni'}: apri le missioni`);
+}
+
+// Sfida del giorno: nastro "NUOVA" finché il tentativo ufficiale non è stato giocato
+function aggiornaSfidaHome() {
+  const nuova = !saveManager.data.dailyChallenge?.officialPlayed;
+  ui.homeDailyRibbon?.classList.toggle('hidden', !nuova);
+  ui.homeDailyBtn?.setAttribute('aria-label', nuova ? 'Sfida del giorno: nuova' : 'Sfida del giorno');
+}
+
+ui.homeStreakBtn?.addEventListener('click', () => openModal('missions'));
+ui.homeDailyBtn?.addEventListener('click', () => openModal('missions', 'sfida'));
+ui.menuCoinsPill?.addEventListener('click', () => openModal('shop'));
 
 // Mostra gli avvisi di ritiro automatico e di recupero partita (una sola volta ciascuno)
 function mostraAvvisiDiAvvio() {
@@ -450,13 +534,10 @@ function syncMenuUI() {
     const nuove = Boolean(missioni.ciSonoMissioniNuove?.());
     ui.missionsDot.classList.toggle('hidden', !(unclaimed || nuove));
   }
-  if (ui.homeBestLabel) {
-    ui.homeBestLabel.textContent = `RECORD ${fmt(game.getBestMeters())} m`;
-  }
-  if (ui.homeNextGoal) {
-    const obiettivo = calcolaProssimoObiettivo();
-    if (ui.homeNextGoal.textContent !== obiettivo) ui.homeNextGoal.textContent = obiettivo;
-  }
+  aggiornaRecordHome();
+  aggiornaObiettivoHome();
+  aggiornaSerieHome();
+  aggiornaSfidaHome();
   renderHomeChests();
 
   // Popup di ritorno (una sola volta per sessione)
