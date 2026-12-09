@@ -193,37 +193,49 @@
           </div>
         </div>
 
-        <!-- Fine partita (senza scorrimento su 375x812) -->
+        <!-- Fine partita: altezza protagonista, distanza dal record, premi, RIPROVA nella zona del pollice -->
         <div id="gameover-overlay" class="overlay gameover-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
           <div class="gameover-card">
-            <h1 id="overlay-title" class="gameover-title">CADUTO!</h1>
-            <p id="gameover-reason" class="gameover-reason">Caduto</p>
-            <div id="final-height" class="gameover-height">0 m</div>
-            <div class="gameover-score-line">
-              Punteggio <strong id="final-score">0</strong>
+            <div class="gameover-top">
+              <h1 id="overlay-title" class="gameover-title">CADUTO!</h1>
+              <p id="gameover-reason" class="gameover-reason">Caduto</p>
             </div>
-            <div id="final-record-gap" class="gameover-record-line"></div>
 
-            <div class="gameover-rewards">
-              <div id="final-coins-row" class="reward-chip"></div>
-              <div id="final-missions-summary" class="missions-mini-summary"></div>
-              <div id="final-chest-box" class="final-chest-box hidden">
-                <div class="final-chest-head">
-                  <span id="final-chest-name">Baule</span>
-                  <span id="final-chest-meters">0/60 m</span>
-                </div>
-                <div class="final-chest-bar"><div id="final-chest-fill" class="final-chest-fill"></div></div>
+            <div class="gameover-hero">
+              <div class="gameover-label">Altezza</div>
+              <div id="final-height" class="gameover-height">0<span> m</span></div>
+              <div class="gameover-meta">
+                <span>Punteggio <strong id="final-score">0</strong></span>
+                <span>Combo <strong id="final-combo">×1</strong></span>
+                <span id="final-mode">Normale</span>
               </div>
             </div>
 
-            <button id="gameover-details-toggle" class="details-toggle-btn" type="button" aria-expanded="false" aria-controls="gameover-details-body">
-              Dettagli ▾
-            </button>
-            <div id="gameover-details-body" class="gameover-details hidden">
-              <div><span>Record</span><strong id="final-best">0 m</strong></div>
-              <div><span>Combo massima</span><strong id="final-combo">×1</strong></div>
-              <div><span>Modalità</span><strong id="final-mode">Normale</strong></div>
+            <div id="final-record-card" class="gameover-record">
+              <div class="gameover-record-head">
+                <span id="final-record-gap" class="gameover-record-line"></span>
+                <span class="gameover-record-best">Record <strong id="final-best">0 m</strong></span>
+              </div>
+              <div class="gameover-record-bar"><i id="final-record-fill"></i><span class="gameover-record-flag" aria-hidden="true"></span></div>
             </div>
+
+            <div class="gameover-rewards">
+              <div class="gameover-tile">
+                <small>Monete</small>
+                <div id="final-coins-row" class="reward-chip"></div>
+              </div>
+              <div class="gameover-tile">
+                <small>Missioni</small>
+                <div id="final-missions-summary" class="missions-mini-summary"></div>
+              </div>
+              <div id="final-chest-box" class="gameover-tile final-chest-box hidden">
+                <small id="final-chest-name">Baule</small>
+                <div class="final-chest-bar"><div id="final-chest-fill" class="final-chest-fill"></div></div>
+                <span id="final-chest-meters" class="final-chest-meters">0/60 m</span>
+              </div>
+            </div>
+
+            <div class="gameover-spacer"></div>
 
             <button id="final-open-chest-btn" class="primary-btn chest-cta full-w hidden" type="button">APRI IL BAULE</button>
 
@@ -285,32 +297,37 @@
         <div id="countdown-badge" class="countdown-badge hidden" aria-live="polite">3</div>
 
         <!-- Checkpoint Seconda Chance -->
-        <div id="checkpoint-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="checkpoint-title">
+        <div id="checkpoint-overlay" class="overlay checkpoint-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="checkpoint-title">
           <div class="checkpoint-card">
             <div class="checkpoint-tag">SECONDA CHANCE</div>
             <h2 id="checkpoint-title">CONTINUA DA 50 m?</h2>
-            <p class="checkpoint-desc">Riprendi con 2 vite.</p>
+            <p class="checkpoint-desc">Riprendi con 2 vite dall'ultima bandierina.</p>
             <div class="checkpoint-ring-wrap">
               <button id="checkpoint-pay-btn" class="cp-center-btn" aria-label="Continua per 100 monete">
-                <small id="checkpoint-cost-label">100</small>
+                <span class="cp-center-label">CONTINUA</span>
+                <span class="cp-center-cost"><span class="cp-center-coin" data-ico="coin"></span><small id="checkpoint-cost-label">100</small></span>
               </button>
             </div>
-            <button id="checkpoint-skip-btn" class="text-link-btn">No, termina partita</button>
+            <button id="checkpoint-skip-btn" class="cp-skip-btn">No, termina la partita</button>
           </div>
         </div>
 
-        <!-- Pausa (50% scuro, niente sfocatura pesante, 3 grandi pulsanti + 2 icone) -->
+        <!-- Pausa: RIPRENDI largo in basso, azioni secondarie lontane, audio e opzioni in alto -->
         <div id="pause-overlay" class="pause-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+          <div class="pause-top">
+            <button id="pause-mute-btn" class="pause-small-btn" aria-label="Audio"></button>
+            <button id="pause-settings-btn" class="pause-small-btn" aria-label="Impostazioni"></button>
+          </div>
           <div class="pause-center">
             <h2 id="pause-title" class="pause-title">PAUSA</h2>
-            <div class="pause-main-btns">
-              <button id="pause-restart-btn" class="pause-circle-btn" aria-label="Ricomincia"></button>
-              <button id="resume-btn" class="pause-circle-btn big primary" aria-label="Riprendi"></button>
-              <button id="pause-home-btn" class="pause-circle-btn" aria-label="Home"></button>
-            </div>
-            <div class="pause-sub-btns">
-              <button id="pause-mute-btn" class="pause-small-btn" aria-label="Audio"></button>
-              <button id="pause-settings-btn" class="pause-small-btn" aria-label="Impostazioni"></button>
+            <p id="pause-sub" class="pause-sub"></p>
+            <button id="resume-btn" class="primary-btn pause-resume-btn">
+              <span class="btn-ico" data-ico="play"></span>
+              <span>RIPRENDI</span>
+            </button>
+            <div class="pause-secondary">
+              <button id="pause-restart-btn" class="pause-ghost-btn"><span class="btn-ico" data-ico="retry"></span><span>Ricomincia</span></button>
+              <button id="pause-home-btn" class="pause-ghost-btn"><span class="btn-ico" data-ico="home"></span><span>Esci</span></button>
             </div>
           </div>
         </div>

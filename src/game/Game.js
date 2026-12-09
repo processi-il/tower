@@ -893,6 +893,11 @@ export class Game {
     sound.pauseSound();
     sound.setMusicState({ mode: 'paused' });
     if (this.ui.countdownBadge) this.ui.countdownBadge.classList.add('hidden');
+    if (this.ui.pauseSub) {
+      const best = this.getBestMeters();
+      const quota = Math.floor(this.maxHeight);
+      this.ui.pauseSub.textContent = best > 0 ? `Sei a ${quota} m · record ${best} m` : `Sei a ${quota} m`;
+    }
     if (this.ui.pauseOverlay) {
       this.ui.pauseOverlay.classList.remove('hidden');
       openDialogFocus(this.ui.pauseOverlay, this.ui.pauseOverlay.querySelector('#resume-btn'));
@@ -1081,7 +1086,7 @@ export class Game {
     sound.setMusicState({ mode: 'paused' });
     if (this.ui.checkpointTitle) {
       const cpMeters = Math.max(50, Math.round(this.lastCheckpoint.y / 50) * 50);
-      this.ui.checkpointTitle.textContent = `CONTINUA DA ${cpMeters} m?`;
+      this.ui.checkpointTitle.textContent = `CONTINUA DA ${cpMeters} m?`;
     }
     if (this.ui.checkpointPayBtn) {
       const canAfford = this.moneteDisponibiliPerContinuare() >= CHECKPOINT_COST;
@@ -1389,23 +1394,42 @@ export class Game {
         : prevBestMeters === 0 && meters > 0
           ? `Primo record: ${meters} m`
           : gap > 0
-            ? `Ti mancano ${gap} m al record`
+            ? `Al record mancavano ${gap} m`
             : 'Pari al tuo record!';
+    }
+    if (this.ui.finalRecordCard) {
+      const pieno = isNewRecord || prevBestMeters === 0 || meters >= prevBestMeters;
+      this.ui.finalRecordCard.classList.toggle('nuovo', isNewRecord || (prevBestMeters === 0 && meters > 0));
+      if (this.ui.finalRecordFill) {
+        const pct = pieno ? 100 : Math.round((meters / prevBestMeters) * 100);
+        // Parte da 0 e si riempie: la distanza dal record si vede, non si legge soltanto
+        this.ui.finalRecordFill.style.transition = 'none';
+        this.ui.finalRecordFill.style.width = '0%';
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            this.ui.finalRecordFill.style.transition = '';
+            this.ui.finalRecordFill.style.width = `${pct}%`;
+          });
+        });
+      }
     }
 
     // Conteggio altezza 0 -> meters in 0,6s (disattivato se reducedMotion)
     if (this.ui.finalHeight) {
+      const scriviAltezza = (n) => {
+        this.ui.finalHeight.innerHTML = `${n}<span> m</span>`;
+      };
       if (saveManager.data.settings.reducedMotion || meters === 0) {
-        this.ui.finalHeight.textContent = `${meters} m`;
+        scriviAltezza(meters);
       } else {
         const countStart = performance.now();
         const countDur = 600;
         const stepCount = (nowTs) => {
           const t = Math.min(1, (nowTs - countStart) / countDur);
           const eased = 1 - Math.pow(1 - t, 3);
-          this.ui.finalHeight.textContent = `${Math.round(meters * eased)} m`;
+          scriviAltezza(Math.round(meters * eased));
           if (t < 1 && this.state === 'gameover') requestAnimationFrame(stepCount);
-          else this.ui.finalHeight.textContent = `${meters} m`;
+          else scriviAltezza(meters);
         };
         requestAnimationFrame(stepCount);
       }
@@ -1423,21 +1447,19 @@ export class Game {
       this.ui.finalCoinsRow.innerHTML = `${icon('coin')} <span>+${bonusCoins}</span>`;
     }
     if (this.ui.finalMissionsSummary) {
-      // Fino a 3 missioni non ritirate: prima le completate in questa partita, poi le più avanzate
+      // Una spunta per ogni missione del giorno: piena se completata, con un lampo se in questa partita
       const completate = progressRes?.completedMissions || [];
-      const pctMissione = (m) => Math.min(100, Math.round((m.progress / m.target) * 100));
-      const mItems = (saveManager.data.missions?.items || [])
-        .filter((m) => !m.claimed)
-        .map((m) => ({ m, nuova: completate.some((c) => c.id === m.id) ? 1 : 0 }))
-        .sort((a, b) => b.nuova - a.nuova || pctMissione(b.m) - pctMissione(a.m))
-        .slice(0, 3)
-        .map((x) => x.m);
-      this.ui.finalMissionsSummary.innerHTML = mItems
+      const items = saveManager.data.missions?.items || [];
+      const fatte = items.filter((m) => m.claimed || m.progress >= m.target).length;
+      this.ui.finalMissionsSummary.innerHTML = items
         .map((m) => {
-          const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
-          return `<div class="mini-mission-row"><span>${m.title}</span><span class="mini-mission-bar"><i style="width:${pct}%"></i></span><span>${m.progress}/${m.target}</span></div>`;
+          const fatta = m.claimed || m.progress >= m.target;
+          const nuova = completate.some((c) => c.id === m.id);
+          return `<span class="mission-tick ${fatta ? 'on' : ''} ${nuova ? 'nuova' : ''}">${fatta ? icon('check') : ''}</span>`;
         })
         .join('');
+      this.ui.finalMissionsSummary.setAttribute('aria-label', `Missioni completate: ${fatte} su ${items.length}`);
+      this.ui.finalMissionsSummary.setAttribute('role', 'img');
     }
     if (this.ui.finalCombo) this.ui.finalCombo.textContent = `×${Math.max(1, this.maxCombo)}`;
     if (this.ui.finalMode) {
@@ -1451,7 +1473,6 @@ export class Game {
               : 'Normale';
       this.ui.finalMode.textContent = modeLabel;
     }
-    if (this.ui.gameoverDetailsBody) this.ui.gameoverDetailsBody.classList.add('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.gameoverOverlay) {
       this.ui.gameoverOverlay.classList.remove('hidden');

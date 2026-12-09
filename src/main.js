@@ -92,6 +92,9 @@ const ui = {
   finalHeight: document.getElementById('final-height'),
   finalScore: document.getElementById('final-score'),
   finalRecordGap: document.getElementById('final-record-gap'),
+  finalRecordCard: document.getElementById('final-record-card'),
+  finalRecordFill: document.getElementById('final-record-fill'),
+  pauseSub: document.getElementById('pause-sub'),
   finalCoinsRow: document.getElementById('final-coins-row'),
   finalMissionsSummary: document.getElementById('final-missions-summary'),
   finalChestBox: document.getElementById('final-chest-box'),
@@ -99,8 +102,6 @@ const ui = {
   finalChestMeters: document.getElementById('final-chest-meters'),
   finalChestFill: document.getElementById('final-chest-fill'),
   finalOpenChestBtn: document.getElementById('final-open-chest-btn'),
-  gameoverDetailsToggle: document.getElementById('gameover-details-toggle'),
-  gameoverDetailsBody: document.getElementById('gameover-details-body'),
   finalBest: document.getElementById('final-best'),
   finalCombo: document.getElementById('final-combo'),
   finalMode: document.getElementById('final-mode'),
@@ -139,9 +140,6 @@ function injectIcons() {
   if (ui.gameoverHomeBtn) ui.gameoverHomeBtn.innerHTML = icon('home');
 if (ui.rapidaHomeBtn) ui.rapidaHomeBtn.innerHTML = icon('home');
   if (ui.shareBtn) ui.shareBtn.innerHTML = icon('share');
-  if (ui.pauseRestartBtn) ui.pauseRestartBtn.innerHTML = icon('retry');
-  if (ui.resumeBtn) ui.resumeBtn.innerHTML = icon('play');
-  if (ui.pauseHomeBtn) ui.pauseHomeBtn.innerHTML = icon('home');
   if (ui.pauseSettingsBtn) ui.pauseSettingsBtn.innerHTML = icon('settings');
   if (ui.refugeIco) ui.refugeIco.innerHTML = icon('shield');
 }
@@ -696,14 +694,6 @@ ui.rapidaRetryBtn?.addEventListener('keydown', (e) => {
   }
 });
 
-ui.gameoverDetailsToggle?.addEventListener('click', () => {
-  const body = ui.gameoverDetailsBody;
-  if (!body) return;
-  const hidden = body.classList.toggle('hidden');
-  ui.gameoverDetailsToggle.textContent = hidden ? 'Dettagli ▾' : 'Dettagli ▴';
-  ui.gameoverDetailsToggle.setAttribute('aria-expanded', String(!hidden));
-});
-
 ui.shareBtn?.addEventListener('click', async () => {
   if (!lastRunSummary) return;
   const mod = await caricaModulo(() => import('./ui/share.js'));
@@ -913,7 +903,8 @@ game.onRunFinished = (summary) => {
     if (cp) {
       const cfg = CHEST_TYPES[cp.type] || CHEST_TYPES.legno;
       ui.finalChestBox.classList.remove('hidden');
-      ui.finalChestName.textContent = cp.justCompleted ? `${cfg.name} — Baule pronto!` : cfg.name;
+      ui.finalChestName.textContent = cp.justCompleted ? `${cfg.shortName} pronto!` : cfg.shortName;
+      ui.finalChestBox.classList.toggle('pronto', Boolean(cp.justCompleted));
       ui.finalChestMeters.textContent = `${cp.newMeters}/${cp.targetMeters} m`;
       const prevPct = Math.min(100, Math.round((cp.prevMeters / cp.targetMeters) * 100));
       const newPct = Math.min(100, Math.round((cp.newMeters / cp.targetMeters) * 100));
