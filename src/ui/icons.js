@@ -34,6 +34,8 @@ export const ICONS = {
   hand: `<svg ${BASE}><path d="M10 12V5.5a1.5 1.5 0 0 1 3 0V11l2.2-1a1.5 1.5 0 0 1 2 1.4v3.1c0 3-2.2 5.5-5.2 5.5h-1.5c-2.5 0-4.5-1.8-4.5-4.3v-3.2a1.5 1.5 0 0 1 3 0v1.5"/></svg>`,
   calendar: `<svg ${BASE}><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M12 12.6l1.1 2.2 2.4.3-1.8 1.6.5 2.4-2.2-1.2-2.2 1.2.5-2.4-1.8-1.6 2.4-.3z" fill="#facc15" stroke="none"/></svg>`,
   target: `<svg ${BASE}><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>`,
+  shield: `<svg ${BASE}><path d="M12 3l7.5 2.8v5.7c0 4.6-3.2 7.9-7.5 9-4.3-1.1-7.5-4.4-7.5-9V5.8z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></svg>`,
+  magnet: `<svg ${BASE}><path d="M6 3.5v8a6 6 0 0 0 12 0v-8"/><path d="M6 7.5h3.5M14.5 7.5H18"/></svg>`,
   gamepad: `<svg ${BASE}><rect x="3" y="7" width="18" height="10" rx="4"/><path d="M7.5 10v4M5.5 12h4"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>`,
   fiamma: `<svg ${BASE}><path d="M12 2.5c2.5 3.2 5.5 5.6 5.5 10.2a5.5 5.5 0 1 1-11 0c0-2.6 1.2-4.7 2.4-6.3.4 1.6 1.5 2.4 2.6 2.4-1-2.1-.6-4.2.5-6.3z" fill="#f97316" stroke="#fde047"/></svg>`,
 };
