@@ -40,6 +40,7 @@ import * as bauli from '../game/chests.js';
 import { createVoxelChest } from '../game/chestModel.js';
 import { getLocalLeaderboard } from './leaderboard.js';
 import { icon } from './icons.js';
+import { adattaTesti } from './adattaTesto.js';
 import { openDialogFocus, closeDialogFocus } from './a11yDialog.js';
 
 const skinThumbCache = {};
@@ -179,6 +180,17 @@ export class ModalManager {
     this.selectedSkinId = saveManager.data.collection.equippedSkin;
 
     this.closeBtn?.addEventListener('click', () => this.close());
+
+    // Ogni volta che il corpo del pannello cambia, le etichette si riadattano su una riga
+    this._adattaInCoda = false;
+    new window.MutationObserver(() => {
+      if (this._adattaInCoda) return;
+      this._adattaInCoda = true;
+      requestAnimationFrame(() => {
+        this._adattaInCoda = false;
+        this.adatta();
+      });
+    }).observe(this.bodyEl, { childList: true });
     this.overlay?.addEventListener('click', (e) => {
       if (e.target === this.overlay) this.close();
     });
@@ -244,6 +256,12 @@ export class ModalManager {
     } else if (type === 'chest') {
       this.renderChestDetail(Number(subTab || 0));
     }
+    this.adatta();
+  }
+
+  // Le etichette restano su una riga: si adattano dopo ogni disegno del pannello
+  adatta() {
+    adattaTesti(this.bodyEl);
   }
 
   close() {
@@ -589,7 +607,7 @@ export class ModalManager {
       shield: { colore: '#22c977', icona: 'shield' },
     };
     this.bodyEl.innerHTML = `
-      <p class="sh-intro">I potenziamenti restano per sempre e valgono in ogni partita. Le skin si prendono nell'Armadio.</p>
+      <p class="sh-intro">Restano per sempre e valgono in ogni partita.</p>
       <div class="item-list">
         ${UPGRADE_DEFS.map((u) => {
           const lvl = getUpgradeLevel(u.id);
@@ -608,12 +626,12 @@ export class ModalManager {
           return `
           <div class="item-row upg-row" data-row="${u.id}">
             <span class="upg-ico" style="--uc:${colore}">${icon(aspetto.icona)}</span>
-            <div>
+            <div class="upg-testa">
               <strong>${u.name}</strong>
-              <small>${u.desc}</small>
               <span class="upg-tacche" aria-label="Livello ${lvl} di ${u.maxLevel}">${tacche}</span>
             </div>
             ${btn}
+            <small class="upg-desc">${u.desc}</small>
           </div>`;
         }).join('')}
       </div>`;
@@ -664,8 +682,8 @@ export class ModalManager {
     }).join('');
     const serieTitolo = serie === 0 ? 'Inizia la serie' : `Serie di ${serie} ${serie === 1 ? 'giorno' : 'giorni'}`;
     const serieSub = giocatoOggi
-      ? `Torna domani per +${fmt(premioDomani)} monete · al 7° giorno il baule è d'Oro`
-      : `Gioca oggi per +${fmt(premioOggi)} monete · al 7° giorno il baule è d'Oro`;
+      ? `<small>Torna domani: +${fmt(premioDomani)} monete</small><small>Al 7° giorno il baule è d'Oro</small>`
+      : `<small>Gioca oggi: +${fmt(premioOggi)} monete</small><small>Al 7° giorno il baule è d'Oro</small>`;
 
     // Missioni in ordine di urgenza: da ritirare, in corso, ritirate
     const stato = (m) => (m.claimed ? 2 : m.progress >= m.target ? 0 : 1);
@@ -685,7 +703,7 @@ export class ModalManager {
       <div class="serie-card">
         <div class="serie-head">
           <span class="serie-fiamma">${icon('fiamma')}</span>
-          <div><strong>${serieTitolo}</strong><small>${serieSub}</small></div>
+          <div class="serie-testo"><strong>${serieTitolo}</strong>${serieSub}</div>
         </div>
         <div class="serie-giorni">${giorni}</div>
       </div>
@@ -728,7 +746,7 @@ export class ModalManager {
       <div class="daily-card">
         <span class="daily-badge ${dc.officialPlayed ? 'usato' : ''}">${dc.officialPlayed ? 'TENTATIVO UFFICIALE USATO' : 'TENTATIVO UFFICIALE DISPONIBILE'}</span>
         <strong class="daily-titolo">Sfida del giorno</strong>
-        <small>${dc.officialPlayed ? 'Ora puoi allenarti quanto vuoi.' : 'Il primo tentativo è quello che conta. Sopra i 60 m vinci un baule d\'Argento.'}</small>
+        ${dc.officialPlayed ? '<small>Ora puoi allenarti quanto vuoi.</small>' : '<small>Conta solo il primo tentativo.</small><small>Sopra i 60 m vinci un baule d\'Argento.</small>'}
         <div class="daily-stats">
           <div><small>Oggi</small><b>${dc.bestMetersToday ? `${fmt(dc.bestMetersToday)} m` : '—'}</b></div>
           <div><small>Ieri</small><b>${dc.bestMetersYesterday ? `${fmt(dc.bestMetersYesterday)} m` : '—'}</b></div>
@@ -824,8 +842,8 @@ export class ModalManager {
             <span class="medaglia ${classiMedaglia[item.tier]}" aria-hidden="true">${item.tier > 0 ? item.tier : ''}</span>
             <div class="traguardo-testo">
               <strong>${item.def.title}</strong>
-              <small>${item.def.desc}: ${fmt(item.val)} / ${fmt(item.nextGoal)}</small>
-              <div class="tacche-livello" aria-hidden="true">${tacche}</div>
+              <small>${item.def.desc}</small>
+              <div class="traguardo-riga"><div class="tacche-livello" aria-hidden="true">${tacche}</div><span class="traguardo-valore">${fmt(item.val)} / ${fmt(item.nextGoal)}</span></div>
             </div>
             ${
               item.tier === 3
@@ -849,7 +867,10 @@ export class ModalManager {
           <div class="riga-stat"><span>Combo massima</span><strong>×${Math.max(1, st.maxCombo)}</strong></div>
           <div class="riga-stat"><span>Atterraggi perfetti</span><strong>${perfPct}%</strong></div>
           <div class="riga-stat"><span>Biomi visitati</span><strong>${(st.visitedBiomes || []).length}</strong></div>
-          <div class="riga-stat"><span>Bauli aperti (Legno / Argento / Oro / Cristallo)</span><strong>${saveManager.data.chests?.opened?.legno || 0} / ${saveManager.data.chests?.opened?.argento || 0} / ${saveManager.data.chests?.opened?.oro || 0} / ${saveManager.data.chests?.opened?.cristallo || 0}</strong></div>
+          <div class="riga-stat"><span>Bauli di Legno aperti</span><strong>${saveManager.data.chests?.opened?.legno || 0}</strong></div>
+          <div class="riga-stat"><span>Bauli d'Argento aperti</span><strong>${saveManager.data.chests?.opened?.argento || 0}</strong></div>
+          <div class="riga-stat"><span>Bauli d'Oro aperti</span><strong>${saveManager.data.chests?.opened?.oro || 0}</strong></div>
+          <div class="riga-stat"><span>Bauli di Cristallo aperti</span><strong>${saveManager.data.chests?.opened?.cristallo || 0}</strong></div>
           <div class="riga-stat"><span>Oggetti trovati nei bauli</span><strong>${st.chestsItemsFound || 0}</strong></div>
           <div class="riga-stat"><span>Monete dai bauli</span><strong>${fmt(st.chestsCoinsEarned)}</strong></div>
         </div>
@@ -929,7 +950,7 @@ export class ModalManager {
         'Audio e vibrazione',
         riga('soundOn', '#b06cff', '<label class="rl" for="set-music">Musica</label>', `<input id="set-music" type="range" min="0" max="100" value="${Math.round(s.musicVolume * 100)}" style="--v:${Math.round(s.musicVolume * 100)}%" />`) +
           riga('zap', '#b06cff', '<label class="rl" for="set-sfx">Effetti</label>', `<input id="set-sfx" type="range" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" style="--v:${Math.round(s.sfxVolume * 100)}%" />`) +
-          riga('hand', '#b06cff', lbl('lbl-ui-sfx', 'Suoni interfaccia'), seg('seg-ui-sfx', 'lbl-ui-sfx', s.uiSfxEnabled !== false ? 'on' : 'off', [['on', 'Attivi'], ['off', 'Spenti']])) +
+          riga('hand', '#b06cff', lbl('lbl-ui-sfx', 'Suoni menu'), seg('seg-ui-sfx', 'lbl-ui-sfx', s.uiSfxEnabled !== false ? 'on' : 'off', [['on', 'Attivi'], ['off', 'Spenti']])) +
           riga('play', '#b06cff', '<span class="rl">Prova volumi</span>', '<button id="btn-test-sfx" class="sh-btn sm ghost" type="button">Prova suoni</button>') +
           riga('wind', '#b06cff', lbl('lbl-vib', 'Vibrazione'), seg('seg-vib', 'lbl-vib', vibr, [['off', 'Spenta'], ['low', 'Bassa'], ['high', 'Alta']]))
       ) +
@@ -942,18 +963,32 @@ export class ModalManager {
         riga('wind', '#22c977', lbl('lbl-red-motion', 'Riduci movimento'), tog('set-red', 'lbl-red-motion', s.reducedMotion)) +
           riga('zap', '#22c977', lbl('lbl-red-flash', 'Riduci lampeggi'), tog('set-flash', 'lbl-red-flash', s.reducedFlashes)) +
           riga('missions', '#22c977', lbl('lbl-large-text', 'Testo grande'), tog('set-largetext', 'lbl-large-text', s.largeText)) +
-          riga('gamepad', '#22c977', lbl('lbl-hud-size', 'Dimensione HUD'), seg('seg-hud', 'lbl-hud-size', s.hudSize || 'normal', [['normal', 'Normale'], ['large', 'Grande']])) +
-          riga('play', '#22c977', lbl('lbl-speed', 'Velocità di gioco'), seg('seg-speed', 'lbl-speed', s.gameSpeed || 1, [['1', '100%'], ['0.85', '85%'], ['0.7', '70%']])) +
+          riga('gamepad', '#22c977', lbl('lbl-hud-size', 'HUD'), seg('seg-hud', 'lbl-hud-size', s.hudSize || 'normal', [['normal', 'Normale'], ['large', 'Grande']])) +
+          riga('play', '#22c977', lbl('lbl-speed', 'Velocità'), seg('seg-speed', 'lbl-speed', s.gameSpeed || 1, [['1', '100%'], ['0.85', '85%'], ['0.7', '70%']])) +
           riga('hand', '#22c977', lbl('lbl-jump-assist', 'Aiuto nei salti'), tog('set-assist', 'lbl-jump-assist', s.jumpAssist)) +
           riga('target', '#22c977', lbl('lbl-colorblind', 'Colori distinguibili'), tog('set-colorblind', 'lbl-colorblind', s.colorblindMode)) +
           riga('soundOn', '#22c977', lbl('lbl-vis-sound', 'Indicatori visivi suoni'), tog('set-vissound', 'lbl-vis-sound', s.visualSoundCues))
       ) +
       gruppo(
         'Statistiche anonime',
-        riga('shield', '#ff7a1a', '<span class="rl">Invia statistiche anonime</span>', `<button id="set-telemetria" class="sh-btn sm ${telAttiva ? 'mint' : 'ghost'}" aria-pressed="${telAttiva}">${telAttiva ? 'Attive' : 'Spente'}</button>`) +
+        riga('shield', '#ff7a1a', '<span class="rl">Invio anonimo</span>', `<button id="set-telemetria" class="sh-btn sm ${telAttiva ? 'mint' : 'ghost'}" aria-pressed="${telAttiva}">${telAttiva ? 'Attive' : 'Spente'}</button>`) +
           `<div class="imp-nota">
-            <strong>Cosa raccogliamo:</strong> apertura app (fascia schermo, lingua, qualità, accessibilità), passi del tutorial, inizio e fine partita (metri, punteggio, durata, bioma, causa di morte, FPS medi), uso del checkpoint, riprova, apertura bauli, acquisti con monete, condivisione ed errori tecnici.<br />
-            <strong>Cosa NON raccogliamo:</strong> nessun identificativo del dispositivo, nessun cookie, nessun dato personale, nome, email o posizione.
+            <strong>Cosa raccogliamo</strong>
+            <ul class="imp-elenco">
+              <li>Apertura app: fascia schermo, lingua</li>
+              <li>Qualità grafica e accessibilità scelte</li>
+              <li>Passi del tutorial</li>
+              <li>Partite: metri, punteggio, durata</li>
+              <li>Bioma, causa di morte, FPS medi</li>
+              <li>Checkpoint, riprova, apertura bauli</li>
+              <li>Acquisti con monete, condivisione</li>
+              <li>Errori tecnici</li>
+            </ul>
+            <strong>Cosa NON raccogliamo</strong>
+            <ul class="imp-elenco">
+              <li>Identificativi del dispositivo, cookie</li>
+              <li>Dati personali: nome, email, posizione</li>
+            </ul>
           </div>` +
           (INFORMATIVA_URL
             ? riga('lock', '#ff7a1a', '<span class="rl">Privacy</span>', `<a id="link-privacy" class="sh-btn sm ghost" href="${INFORMATIVA_URL}" target="_blank" rel="noopener">Informativa privacy</a>`)
@@ -963,7 +998,7 @@ export class ModalManager {
         'Altro',
         riga('play', '#aab1d8', '<span class="rl">Tutorial</span>', '<button id="set-tut" class="sh-btn sm ghost" type="button">Rivedi</button>') +
           riga('trophy', '#aab1d8', '<span class="rl">Statistiche</span>', '<button id="set-stats" class="sh-btn sm ghost" type="button">Apri</button>') +
-          riga('settings', '#aab1d8', '<span class="rl">Tower Climb — Three.js</span>', `<small class="imp-versione">Versione ${typeof __VERSIONE__ !== 'undefined' ? __VERSIONE__ : '—'}</small>`)
+          riga('settings', '#aab1d8', '<span class="rl">Tower Climb</span>', `<small class="imp-versione">Versione ${typeof __VERSIONE__ !== 'undefined' ? __VERSIONE__ : '—'}</small>`)
       );
 
     this.bodyEl.querySelectorAll('#seg-sens .seg-btn').forEach((btn) => {

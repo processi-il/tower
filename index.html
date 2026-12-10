@@ -303,6 +303,10 @@
             <h2 id="checkpoint-title">CONTINUA DA 50 m?</h2>
             <p class="checkpoint-desc">Riprendi con 2 vite dall'ultima bandierina.</p>
             <div class="checkpoint-ring-wrap">
+              <svg class="cp-anello" viewBox="0 0 100 100" aria-hidden="true">
+                <circle class="cp-anello-fondo" cx="50" cy="50" r="46" />
+                <circle id="checkpoint-ring-fill" class="cp-anello-pieno" cx="50" cy="50" r="46" />
+              </svg>
               <button id="checkpoint-pay-btn" class="cp-center-btn" aria-label="Continua per 100 monete">
                 <span class="cp-center-label">CONTINUA</span>
                 <span class="cp-center-cost"><span class="cp-center-coin" data-ico="coin"></span><small id="checkpoint-cost-label">100</small></span>
@@ -321,6 +325,14 @@
           <div class="pause-center">
             <h2 id="pause-title" class="pause-title">PAUSA</h2>
             <p id="pause-sub" class="pause-sub"></p>
+            <div id="pause-missione" class="pause-missione hidden">
+              <span class="pause-missione-ico" data-ico="missions"></span>
+              <div class="pause-missione-testo">
+                <strong id="pause-missione-titolo"></strong>
+                <small id="pause-missione-stato"></small>
+                <span class="sh-bar"><i id="pause-missione-fill"></i></span>
+              </div>
+            </div>
             <button id="resume-btn" class="primary-btn pause-resume-btn">
               <span class="btn-ico" data-ico="play"></span>
               <span>RIPRENDI</span>

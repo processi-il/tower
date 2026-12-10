@@ -4341,3 +4341,327 @@ body.large-hud .zone-chip {
   font-weight: 800;
   color: var(--rc);
 }
+
+/* --- Seconda chance: anello che si svuota in 6 s --- */
+.checkpoint-ring-wrap {
+  box-shadow: 0 0 30px rgba(255, 201, 60, 0.2);
+}
+
+.cp-anello {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.cp-anello-fondo {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 7;
+}
+
+.cp-anello-pieno {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 289.03;
+  stroke-dashoffset: 0;
+}
+
+/* --- Pausa: missione più vicina --- */
+.pause-missione {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: var(--sp-2);
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-elevated);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.pause-missione.hidden {
+  display: none;
+}
+
+.pause-missione-ico {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: rgba(63, 208, 255, 0.14);
+  color: var(--accent);
+}
+
+.pause-missione-testo {
+  flex: 1;
+  min-width: 0;
+}
+
+.pause-missione-testo strong {
+  display: block;
+  font-size: calc(15px * var(--ts, 1));
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pause-missione-testo small {
+  font-size: calc(12px * var(--ts, 1));
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* --- Home: slot dei bauli e card obiettivo a tutta larghezza --- */
+.home-goal {
+  width: 100%;
+}
+
+.home-goal-txt b {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+.home-chests-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+
+.chest-slot {
+  height: 86px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: rgba(12, 14, 44, 0.86);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.1);
+  gap: 3px;
+  transition: transform var(--dur-fast) var(--ease-ui);
+}
+
+button.chest-slot:active {
+  transform: scale(0.94);
+}
+
+.chest-slot-img {
+  width: 42px;
+  height: 42px;
+}
+
+.chest-slot-name,
+.chest-slot small,
+.chest-slot-ready,
+.chest-slot.empty span,
+.chest-slot.empty small {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.chest-slot small {
+  font-size: min(calc(11px * var(--ts, 1)), 12px);
+  font-weight: 700;
+}
+
+.chest-slot.ready {
+  background: linear-gradient(180deg, rgba(255, 201, 60, 0.3), rgba(12, 14, 44, 0.88));
+  box-shadow: inset 0 0 0 2px var(--gold), 0 0 20px rgba(255, 201, 60, 0.4);
+  animation: none;
+}
+
+.chest-slot.ready .chest-slot-img {
+  animation: baule-scossa 1.8s var(--ease-ui) infinite;
+}
+
+@keyframes baule-scossa {
+  0%, 70%, 100% { transform: rotate(0); }
+  76% { transform: rotate(-7deg) scale(1.06); }
+  84% { transform: rotate(6deg) scale(1.06); }
+  92% { transform: rotate(-3deg); }
+}
+
+.chest-slot-ready {
+  font-size: min(calc(15px * var(--ts, 1)), 16px);
+  letter-spacing: 0.04em;
+  color: #ffe08a;
+}
+
+.chest-slot-bar {
+  width: 86%;
+  height: 5px;
+}
+
+.chest-slot.empty {
+  background: rgba(12, 14, 44, 0.55);
+  box-shadow: none;
+  border: 1.5px dashed rgba(255, 255, 255, 0.18);
+  color: var(--text-muted);
+  font-size: min(calc(12px * var(--ts, 1)), 13px);
+  font-weight: 800;
+}
+
+.chest-slot.empty small {
+  font-size: min(calc(11px * var(--ts, 1)), 12px);
+  color: #8890bf;
+}
+
+.chest-queue-pill {
+  position: absolute;
+  top: -8px;
+  right: -4px;
+  z-index: 1;
+}
+
+/* --- Testi su una riga sola (vedi src/ui/adattaTesto.js: se non entrano si rimpiccioliscono) --- */
+.una-riga,
+.home-best-mode,
+.home-goal-txt b,
+.home-goal-txt small,
+.mode-hint,
+.chest-slot-name,
+.chest-slot small,
+.missione-testo strong,
+.missione-testo small,
+.serie-head small,
+.daily-card > small,
+.bg-testo small,
+.sh-intro,
+.wardrobe-hero-info strong,
+.wardrobe-hero-info small,
+.skin-card strong,
+.item-row strong,
+.item-row small,
+.upg-desc,
+.traguardo-testo strong,
+.traguardo-testo small,
+.riga-stat span,
+.rl,
+.imp-elenco li,
+.chest-hero-desc,
+.checkpoint-card h2,
+.checkpoint-desc,
+.gameover-reason,
+.gameover-record-line,
+.pause-sub,
+.pause-missione-testo strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.missione-testo strong,
+.missione-testo small,
+.serie-head small,
+.daily-card > small,
+.wardrobe-hero-info small,
+.skin-card strong,
+.item-row strong,
+.item-row small,
+.traguardo-testo strong,
+.traguardo-testo small,
+.pause-missione-testo strong {
+  display: block;
+}
+
+.serie-testo {
+  flex: 1;
+  min-width: 0;
+}
+
+.daily-card > small {
+  width: 100%;
+}
+
+.checkpoint-card h2,
+.checkpoint-desc {
+  width: 100%;
+}
+
+.gameover-record-head {
+  min-width: 0;
+}
+
+.gameover-record-line {
+  flex: 1 1 auto;
+}
+
+/* Potenzia: titolo e livelli in alto, descrizione a tutta larghezza sotto */
+.upg-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'ico testa btn'
+    'desc desc desc';
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 8px;
+}
+
+.upg-row .upg-ico { grid-area: ico; }
+.upg-row .upg-testa { grid-area: testa; min-width: 0; }
+.upg-row .upg-btn { grid-area: btn; }
+
+.upg-desc {
+  grid-area: desc;
+  display: block;
+  margin: 0;
+  font-size: calc(13px * var(--ts, 1));
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* Record: tacche e valore sulla stessa riga */
+.traguardo-riga {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.traguardo-riga .tacche-livello {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.traguardo-valore {
+  flex: none;
+  font-size: calc(12px * var(--ts, 1));
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Impostazioni: elenco della privacy, una voce per riga */
+.imp-elenco {
+  margin: 4px 0 10px;
+  padding: 0;
+  list-style-position: inside;
+}
+
+.imp-elenco li {
+  display: list-item;
+  margin: 2px 0;
+}
+
+/* Impostazioni: i segmenti non crescono con il testo grande, così l'etichetta ha spazio */
+.imp-gruppo .seg-btn {
+  padding: 0 7px;
+  font-size: min(calc(13px * var(--ts, 1)), 13.5px);
+}

@@ -16,6 +16,7 @@ import { SKINS, TRAILS, LANDINGS } from './game/skins.js';
 import { BIOMES } from './game/biomes.js';
 import { TutorialOverlay } from './ui/tutorial.js';
 import { icon } from './ui/icons.js';
+import { adattaTesti } from './ui/adattaTesto.js';
 import { traccia, svuota, aggiornaStatoAperture } from './game/telemetria.js';
 import { varianti } from './game/varianti.js';
 
@@ -95,6 +96,11 @@ const ui = {
   finalRecordCard: document.getElementById('final-record-card'),
   finalRecordFill: document.getElementById('final-record-fill'),
   pauseSub: document.getElementById('pause-sub'),
+  pauseMissione: document.getElementById('pause-missione'),
+  pauseMissioneTitolo: document.getElementById('pause-missione-titolo'),
+  pauseMissioneStato: document.getElementById('pause-missione-stato'),
+  pauseMissioneFill: document.getElementById('pause-missione-fill'),
+  checkpointRingFill: document.getElementById('checkpoint-ring-fill'),
   finalCoinsRow: document.getElementById('final-coins-row'),
   finalMissionsSummary: document.getElementById('final-missions-summary'),
   finalChestBox: document.getElementById('final-chest-box'),
@@ -294,8 +300,17 @@ function syncModePill() {
   });
   if (ui.homeModeHint && ui.homeModeHint.textContent !== m.hint) ui.homeModeHint.textContent = m.hint;
   aggiornaRecordHome();
+  aggiornaObiettivoHome();
   game.updateRecordLine();
+  requestAnimationFrame(() => adattaTesti(ui.homeScreen));
 }
+
+// Cambiando dimensione o orientamento, le etichette visibili si riadattano
+let timerAdattaResize = null;
+window.addEventListener('resize', () => {
+  clearTimeout(timerAdattaResize);
+  timerAdattaResize = setTimeout(() => adattaTesti(ui.gameShell), 150);
+});
 
 function cycleGameMode(dir) {
   scegliModalita((modeIndex + dir + GAME_MODES.length) % GAME_MODES.length);
@@ -413,7 +428,9 @@ function calcolaProssimoObiettivo() {
     const cfg = CHEST_TYPES[ch.slots[idxPronto].type] || CHEST_TYPES.legno;
     return { titolo: `Baule ${cfg.shortName} pronto: aprilo!`, dettaglio: 'Un tocco e si apre', pct: null, azione: { tipo: 'apri', slot: idxPronto } };
   }
-  const idxSblocco = ch.slots.findIndex((sl) => sl && sl.unlocking);
+  // In Zen i metri non sbloccano bauli e le missioni non avanzano: non sono obiettivi
+  const zen = selectedGameMode === 'zen';
+  const idxSblocco = zen ? -1 : ch.slots.findIndex((sl) => sl && sl.unlocking);
   if (idxSblocco >= 0) {
     const sl = ch.slots[idxSblocco];
     const cfg = CHEST_TYPES[sl.type] || CHEST_TYPES.legno;
@@ -428,7 +445,7 @@ function calcolaProssimoObiettivo() {
   const missioniAperte = (saveManager.data.missions?.items || []).filter(
     (m) => !m.claimed && m.progress < m.target
   );
-  if (missioniAperte.length > 0) {
+  if (!zen && missioniAperte.length > 0) {
     const m = missioniAperte.reduce((a, b) => (b.progress / b.target > a.progress / a.target ? b : a));
     return {
       titolo: m.title,
@@ -537,6 +554,7 @@ function syncMenuUI() {
   aggiornaSerieHome();
   aggiornaSfidaHome();
   renderHomeChests();
+  requestAnimationFrame(() => adattaTesti(ui.homeScreen));
 
   // Popup di ritorno (una sola volta per sessione)
   if (ui.welcomePopup) {

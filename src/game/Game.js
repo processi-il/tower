@@ -26,6 +26,7 @@ import {
 } from './towerMath.js';
 import { sound } from './audio.js';
 import { icon } from '../ui/icons.js';
+import { adattaTesti } from '../ui/adattaTesto.js';
 import { openDialogFocus, closeDialogFocus, resetDialogStack, getDialogStackIds } from '../ui/a11yDialog.js';
 import { ParticleManager } from './particles.js';
 import { CollectibleManager, POWERUP_INFO } from './collectibles.js';
@@ -73,6 +74,8 @@ function chiaveRecordPerModalita(gameMode) {
 
 const ADS_ENABLED = false;
 const CHECKPOINT_COST = 100;
+const TEMPO_SECONDA_CHANCE = 6; // secondi per decidere se continuare
+const CIRCONFERENZA_ANELLO = 2 * Math.PI * 46; // r = 46 nel viewBox 100×100
 
 const MOVE_SPEED = 7.2;
 const CORNER_KICK_VEL = 12.8;
@@ -898,11 +901,49 @@ export class Game {
       const quota = Math.floor(this.maxHeight);
       this.ui.pauseSub.textContent = best > 0 ? `Sei a ${quota} m · record ${best} m` : `Sei a ${quota} m`;
     }
+    this.mostraMissioneInPausa();
     if (this.ui.pauseOverlay) {
       this.ui.pauseOverlay.classList.remove('hidden');
       openDialogFocus(this.ui.pauseOverlay, this.ui.pauseOverlay.querySelector('#resume-btn'));
+      adattaTesti(this.ui.pauseOverlay);
     }
     this.salvaPartitaSospesa();
+  }
+
+  // In pausa ricorda la missione più vicina al traguardo, contando anche questa partita
+  mostraMissioneInPausa() {
+    const box = this.ui.pauseMissione;
+    if (!box) return;
+    const valida = this.activeMissions?.length > 0 && !this.isDebugRun && this.gameMode !== 'zen';
+    let scelta = null;
+    let migliore = -1;
+    let progresso = 0;
+    if (valida) {
+      const snap = this._missionRunSnapshot;
+      const hMeters = Math.floor(this.maxHeight);
+      snap.meters = hMeters;
+      snap.perfectLandings = this.perfectLandings;
+      snap.coins = this.runCoins;
+      snap.cornerKicks = this.cornerKicksCount;
+      snap.noHitMeters = this.hadHitThisRun ? this.noHitMeters : hMeters;
+      for (let i = 0; i < this.activeMissions.length; i++) {
+        const m = this.activeMissions[i];
+        if (m.claimed) continue;
+        const p = nuovoProgressoMissione(m, snap);
+        if (p >= m.target) continue;
+        const quota = p / m.target;
+        if (quota > migliore) {
+          migliore = quota;
+          scelta = m;
+          progresso = p;
+        }
+      }
+    }
+    box.classList.toggle('hidden', !scelta);
+    if (!scelta) return;
+    this.ui.pauseMissioneTitolo.textContent = scelta.title;
+    this.ui.pauseMissioneStato.textContent = `${progresso} / ${scelta.target}`;
+    this.ui.pauseMissioneFill.style.width = `${Math.round(migliore * 100)}%`;
   }
 
   // Scrive i progressi della partita in corso: se il sistema chiude l'app non si perdono
@@ -1099,10 +1140,27 @@ export class Game {
     if (this.ui.checkpointAdBtn) {
       this.ui.checkpointAdBtn.classList.toggle('hidden', !ADS_ENABLED);
     }
+    // Anello che si svuota: allo scadere la scelta vale come "No" (il tempo si ferma se l'app va in secondo piano)
+    this.cpTempoRestante = TEMPO_SECONDA_CHANCE;
+    this._cpPassoAnello = -1;
+    this.aggiornaAnelloCheckpoint();
+    this.ui.tutorialOverlay?.classList.add('hidden');
     if (this.ui.checkpointOverlay) {
       this.ui.checkpointOverlay.classList.remove('hidden');
       openDialogFocus(this.ui.checkpointOverlay, this.ui.checkpointPayBtn);
+      adattaTesti(this.ui.checkpointOverlay);
     }
+  }
+
+  // Il DOM dell'anello si tocca solo quando cambia il passo (120 passi in tutto)
+  aggiornaAnelloCheckpoint() {
+    const fill = this.ui.checkpointRingFill;
+    if (!fill) return;
+    const frazione = Math.max(0, this.cpTempoRestante / TEMPO_SECONDA_CHANCE);
+    const passo = Math.ceil(frazione * 120);
+    if (passo === this._cpPassoAnello) return;
+    this._cpPassoAnello = passo;
+    fill.style.strokeDashoffset = String(CIRCONFERENZA_ANELLO * (1 - passo / 120));
   }
 
   acceptCheckpointContinue() {
@@ -1389,7 +1447,9 @@ export class Game {
     if (this.ui.finalScore) this.ui.finalScore.textContent = totalScore.toLocaleString('it-IT');
     if (this.ui.finalRecordGap) {
       const gap = prevBestMeters - meters;
-      this.ui.finalRecordGap.textContent = isNewRecord
+      this.ui.finalRecordGap.textContent = this.isDebugRun
+        ? 'Prova: record invariato'
+        : isNewRecord
         ? 'Nuovo record!'
         : prevBestMeters === 0 && meters > 0
           ? `Primo record: ${meters} m`
@@ -1477,6 +1537,7 @@ export class Game {
     if (this.ui.gameoverOverlay) {
       this.ui.gameoverOverlay.classList.remove('hidden');
       openDialogFocus(this.ui.gameoverOverlay, this.ui.gameoverOverlay.querySelector('#retry-btn'));
+      adattaTesti(this.ui.gameoverOverlay);
     }
     this.nascondiHudFinePartita();
   }
@@ -3485,6 +3546,11 @@ export class Game {
       this.player.grounded = menuHopY < 0.05;
       this.player.squash = menuHopY < 0.05 ? 0 : 0.12;
       this.syncPlayerMesh(dt);
+    } else if (this.state === 'checkpoint_offer') {
+      // Tempo reale (non il dt limitato a 0,05 s), con un tetto per i salti dopo una pausa del sistema
+      this.cpTempoRestante -= Math.min(0.25, rawDtMs / 1000);
+      this.aggiornaAnelloCheckpoint();
+      if (this.cpTempoRestante <= 0) this.declineCheckpointContinue();
     }
 
     if (typeof this.onFrameTick === 'function') {
